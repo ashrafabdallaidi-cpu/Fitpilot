@@ -1,0 +1,79 @@
+name: unzip
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "*.zip"
+
+permissions:
+  contents: write
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.PAT || github.token }}
+
+      - name: Unzip into place
+        env:
+          PAT: ${{ secrets.PAT }}
+        run: |
+          set -e
+
+          ZIP=$(ls -t *.zip 2>/dev/null | head -1)
+          if [ -z "$ZIP" ]; then
+            echo "No zip in the repo root, nothing to do"
+            exit 0
+          fi
+          echo "Using $ZIP"
+
+          rm -rf _unz
+          mkdir _unz
+          unzip -q -o "$ZIP" -d _unz
+
+          # Detect the real content root (handles both flat zips and zips with a top-level folder)
+          if [ -d _unz/server ] && [ -d _unz/app ]; then
+            ROOT=_unz
+          else
+            ROOT=$(find _unz -maxdepth 2 -type d \( -name server -o -name app \) -printf '%h\n' | sort -u | head -1)
+            if [ -z "$ROOT" ] || [ ! -d "$ROOT/server" ] || [ ! -d "$ROOT/app" ]; then
+              echo "Could not find server/ and app/ inside the zip. Contents:"
+              find _unz -maxdepth 3
+              exit 1
+            fi
+          fi
+
+          echo "Content root is: $ROOT"
+
+          rm -rf server app
+          cp -a "$ROOT/server" "$ROOT/app" .
+
+          # Optional files
+          cp -f "$ROOT/README.md" "$ROOT/ABOUT.md" "$ROOT/.gitignore" . 2>/dev/null || true
+
+          if [ -n "$PAT" ]; then
+            mkdir -p .github/workflows
+            if [ -d "$ROOT/.github/workflows" ]; then
+              cp -a "$ROOT/.github/workflows/." .github/workflows/
+            fi
+          else
+            echo "No PAT secret, so .github/workflows was left alone"
+          fi
+
+          rm -rf _unz "$ZIP"
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing changed"
+            exit 0
+          fi
+          git commit -m "Unzip update"
+          git push

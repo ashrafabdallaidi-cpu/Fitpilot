@@ -1,19 +1,43 @@
-‎name: Unzip
-‎on: workflow_dispatch
-‎permissions:
-‎  contents: write
-‎jobs:
-‎  unzip:
-‎    runs-on: ubuntu-latest
-‎    steps:
-‎      - uses: actions/checkout@v4
-‎      - run: |
-‎          unzip -oj files.zip -x '.github/*'
-‎          rm files.zip
-‎          git config user.name github-actions
-‎          git config user.email actions@github.com
-‎          git add -A
-‎          git commit -m "Add app files"
-‎          git push
-‎          
-‎
+name: Unzip project
+# Upload fitpilot.zip to the repository root, then run this workflow (Actions > Unzip project > Run workflow).
+# It unpacks the zip into the repository, deletes the zip, and commits everything.
+# Needs a repository secret named UNZIP_TOKEN: a GitHub personal access token with the "repo" and "workflow" scopes.
+# (The built-in token is not allowed to add .github/workflows files, so this one is required.)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check token
+        env:
+          T: ${{ secrets.UNZIP_TOKEN }}
+        run: |
+          test -n "$T" || { echo "Add a repository secret named UNZIP_TOKEN (token with repo and workflow scopes)."; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.UNZIP_TOKEN }}
+
+      - name: Unzip
+        run: |
+          zip=$(find . -maxdepth 1 -name '*.zip' | head -n 1)
+          test -n "$zip" || { echo "No .zip found. Upload fitpilot.zip to the repository root first."; exit 1; }
+          unzip -q "$zip" -d "$RUNNER_TEMP/x"
+          src="$RUNNER_TEMP/x"
+          if [ -d "$src/fitpilot" ]; then src="$src/fitpilot"; fi
+          cp -a "$src"/. .
+          rm -f "$zip"
+          ls -A
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && { echo "Nothing to commit."; exit 0; }
+          git commit -m "Unzip FITPILOT project"
+          git push
+          

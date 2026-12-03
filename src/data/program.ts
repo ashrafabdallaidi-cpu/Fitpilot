@@ -16,7 +16,7 @@ export const gearLabel: Record<Gear, string> = {
 };
 
 export const groupLabel: Record<Group, string> = {
-  chest: 'Chest', core: 'Core', glutes: 'Glutes', biceps: 'Biceps',
+  chest: 'Chest', core: 'Abdomen and core', glutes: 'Buttocks', biceps: 'Biceps',
   triceps: 'Triceps', forearms: 'Forearms', shoulders: 'Shoulders', neck: 'Neck',
 };
 

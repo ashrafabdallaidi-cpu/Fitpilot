@@ -3,6 +3,7 @@
 Local use: npx cap add android && python3 scripts/apply-native.py && npx cap sync android"""
 import pathlib
 import re
+import shutil
 import sys
 
 
@@ -85,5 +86,10 @@ if uses:
 if parts:
     text = text.replace('</application>', parts + '    </application>', 1)
 manifest.write_text(text)
+
+# 4. FITPILOT launcher icon (adaptive and legacy)
+res_src = pathlib.Path('native/res')
+if res_src.is_dir():
+    shutil.copytree(res_src, android / 'app/src/main/res', dirs_exist_ok=True)
 
 print('apply-native: done for', app_id)

@@ -38,8 +38,9 @@ const METRIC_NAME: Record<Metric, string> = {
   reps: 'most reps', weight_kg: 'heaviest', duration_s: 'longest hold', distance_m: 'Longest run', pace_s_per_km: 'Fastest run (1 km or more)',
 };
 
-export function recordLines() {
+export function recordLines(keep: (r: PersonalRecord) => boolean = () => true) {
   return personalRecords()
+    .filter(keep)
     .map((r) => {
       const ex = r.exerciseId ? exercises.find((e) => e.id === r.exerciseId) : undefined;
       return {

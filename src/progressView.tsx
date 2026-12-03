@@ -13,8 +13,8 @@ const STRENGTH: { id: string; label: string; groups: Group[] }[] = [
   { id: 'forearms', label: 'Forearms', groups: ['forearms'] },
   { id: 'shoulders', label: 'Shoulders', groups: ['shoulders'] },
   { id: 'neck', label: 'Neck', groups: ['neck'] },
-  { id: 'glutes', label: 'Glutes', groups: ['glutes'] },
-  { id: 'core', label: 'Core', groups: ['core'] },
+  { id: 'glutes', label: 'Buttocks', groups: ['glutes'] },
+  { id: 'core', label: 'Abdomen and core', groups: ['core'] },
 ];
 
 export function ProgressView() {

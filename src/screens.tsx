@@ -12,6 +12,8 @@ import { NutritionCard } from './nutritionCard';
 import { ProgressView } from './progressView';
 import { RunTracker } from './runTracker';
 import { SyncCard } from './syncCard';
+import { WorkoutsView } from './workoutsView';
+import { Brand } from './brand';
 import { CoachCard } from './coachCard';
 
 function Ring({ value, label, sub, size = 132 }: { value: number; label: string; sub: string; size?: number }) {
@@ -52,6 +54,7 @@ export function HomeScreen() {
   if (running) return <RunTracker week={week} onClose={() => setRunning(false)} />;
   return (
     <>
+      <Brand />
       <h1>{hello}, {profile.firstName}</h1>
       <p className="dim">Week {week} of 12 · {phase.name}</p>
       <div className="card hero">
@@ -90,28 +93,7 @@ export function RunScreen() {
 }
 
 export function WorkoutsScreen() {
-  const { week } = programmeDay();
-  const [open, setOpen] = useState<Group | null>(null);
-  const groups = Object.keys(groupLabel) as Group[];
-  return (
-    <>
-      <h1>Workouts</h1>
-      <p className="dim">Home only. Bodyweight plus a loaded backpack, water jugs, a chair and a towel.</p>
-      {groups.map((g) => {
-        const list = exercises.filter((e) => e.group === g);
-        return (
-          <div className="card" key={g}>
-            <button className="group-btn" aria-expanded={open === g} onClick={() => setOpen(open === g ? null : g)}>
-              {groupLabel[g]}
-              <span className="dim">{list.length} exercises</span>
-            </button>
-            {open === g && list.map((e) => <ExerciseRow key={e.id} e={e} />)}
-          </div>
-        );
-      })}
-      <p className="dim" style={{ marginTop: 12 }}>Week {week}: {phaseOf(week).focus.toLowerCase()}.</p>
-    </>
-  );
+  return <WorkoutsView />;
 }
 
 export function ProgressScreen() {

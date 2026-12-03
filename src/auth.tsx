@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './lib/supabase';
 import { App as CapApp } from '@capacitor/app';
+import { Brand } from './brand';
 import { load, save } from './store';
 
 // The web dashboard returns to its own address; the Android app returns through its custom link
@@ -111,7 +112,7 @@ export function AuthScreen({ allowLocal = true }: { allowLocal?: boolean }) {
   const title = mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Reset password';
   return (
     <main className="screen">
-      <h1>FITPILOT</h1>
+      <Brand />
       <p className="dim">Your personal fitness coach</p>
       <div className="card">
         <h2 style={{ margin: 0 }}>{title}</h2>

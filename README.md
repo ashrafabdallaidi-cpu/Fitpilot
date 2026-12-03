@@ -22,6 +22,8 @@ Personal fitness coach for Android. React + TypeScript + Vite inside Capacitor 8
 - **Ask the coach:** a Supabase Edge Function calls Google's Gemini with a key that lives only in Supabase. The app shows what is sent.
 - **Personal records:** best reps, heaviest weight and longest hold for each exercise, plus your longest run and fastest pace (runs of 1 km or more), shown on Progress. A set that beats an earlier one is flagged at the end of your session. Records upload to Supabase (`personal_records`) and show on the dashboard.
 - **Labelled diagrams:** 27 of the 40 exercises show side-view start and finish diagrams with the muscle worked and a movement arrow, in the library and before each set. They are simple stick figures, not photos or video. Diagrams that only approximate an exercise say so; the other 13 show a note to follow the written steps.
+- **New logo and launcher icon:** a weight plate crossed by a paper plane (FIT + PILOT), in crimson, silver and matte black. It is the app icon (adaptive and legacy), the favicon and the mark on Home and the sign-in screen. Source files: `assets/icon.svg`, `assets/icon-only.png`.
+- **Workouts screen in the style of your references:** tabs for Muscle library, 12-week plan and Arms and upper. The library has a chip for each muscle group and cards with the diagram, numbered steps, common mistakes, safety notes and a spoken version. A Diagrams chip turns the diagrams on or off. Arms and upper shows strength, personal records and arm, forearm, shoulder and neck measurements.
 - Unit tests for the programme, alarm, session, nutrition, measurement, run, camera-counting and sync logic. A separate `Checks` workflow runs lint, type checks and tests. Debug and signed release APK workflows.
 
 ## Not built yet

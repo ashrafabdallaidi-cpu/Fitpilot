@@ -69,7 +69,7 @@ class Voice(ctx: Context, private val usage: Int) {
 
     fun say(text: String, rate: Float, volume: Float, lang: String?, done: (() -> Unit)? = null) {
         if (failed) { done?.invoke(); return }
-        val run = {
+        val run: () -> Unit = {
             val picked = chosen?.let { name -> tts.voices?.firstOrNull { it.name == name } }
             if (picked != null) tts.setVoice(picked) else if (lang != null) tts.setLanguage(Locale.forLanguageTag(lang))
             tts.setSpeechRate(rate)
@@ -324,7 +324,7 @@ class FitPilotPlugin : Plugin() {
 
     @PluginMethod
     fun openBatterySettings(call: PluginCall) {
-        launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATIONS_SETTINGS), call)
+        launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), call)
     }
 
     @PluginMethod

@@ -1,0 +1,54 @@
+import { useEffect, useState } from 'react';
+import { Home, Footprints, Dumbbell, TrendingUp, User } from 'lucide-react';
+import { AuthProvider, AuthScreen, NewPasswordScreen, useAuth } from './auth';
+import { supabase } from './lib/supabase';
+import { savedAlarm, syncAlarms } from './alarms';
+import { useAutoSync } from './syncCard';
+import { HomeScreen, RunScreen, WorkoutsScreen, ProgressScreen, ProfileScreen } from './screens';
+
+const tabs = [
+  { id: 'home', label: 'Home', Icon: Home, View: HomeScreen },
+  { id: 'run', label: 'Run', Icon: Footprints, View: RunScreen },
+  { id: 'workouts', label: 'Workouts', Icon: Dumbbell, View: WorkoutsScreen },
+  { id: 'progress', label: 'Progress', Icon: TrendingUp, View: ProgressScreen },
+  { id: 'profile', label: 'Profile', Icon: User, View: ProfileScreen },
+] as const;
+
+function Shell() {
+  const [active, setActive] = useState<(typeof tabs)[number]['id']>('home');
+  const { View } = tabs.find((t) => t.id === active)!;
+  // Re-register alarms on every launch so they survive updates and permission changes
+  useEffect(() => { syncAlarms(savedAlarm()).catch(() => undefined); }, []);
+  useAutoSync();
+  return (
+    <div className="app">
+      <main className="screen">
+        <View />
+      </main>
+      <nav aria-label="Main">
+        {tabs.map(({ id, label, Icon }) => (
+          <button key={id} aria-current={id === active ? 'page' : undefined} onClick={() => setActive(id)}>
+            <Icon size={20} />
+            {label}
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+function Gate() {
+  const { session, ready, local, recovering } = useAuth();
+  if (!ready) return null;
+  if (recovering) return <NewPasswordScreen />;
+  if (supabase && !session && !local) return <AuthScreen />;
+  return <Shell />;
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Gate />
+    </AuthProvider>
+  );
+}

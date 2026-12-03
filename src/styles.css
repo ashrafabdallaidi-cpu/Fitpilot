@@ -1,0 +1,77 @@
+:root {
+  --ink: #090909;
+  --card: #181818;
+  --red: #DC143C;
+  --silver: #E5E7EB;
+  --dim: rgba(229, 231, 235, 0.62);
+  --line: rgba(229, 231, 235, 0.12);
+  /* Android 16 forces edge-to-edge, so content must respect system-bar insets */
+  --top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body, #root { height: 100%; }
+body { background: var(--ink); color: var(--silver); font-family: "Archivo Variable", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+.app { display: flex; flex-direction: column; height: 100%; }
+.screen { flex: 1; overflow-y: auto; padding: calc(var(--top) + 20px) 20px calc(var(--bottom) + 104px); }
+h1 { font-size: 28px; font-weight: 800; line-height: 1.1; color: #fff; }
+h2 { font-size: 18px; font-weight: 700; color: #fff; margin: 24px 0 10px; }
+p { line-height: 1.45; }
+.dim { color: var(--dim); font-size: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 16px; margin-top: 12px; }
+.hero { display: flex; gap: 18px; align-items: center; }
+.btn { width: 100%; margin-top: 14px; padding: 15px; border: 0; border-radius: 14px; background: var(--red); color: #fff; font: inherit; font-weight: 700; font-size: 16px; }
+.btn:disabled { background: var(--card); color: var(--dim); border: 1px solid var(--line); }
+.pill { display: inline-block; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--line); font-size: 12px; color: var(--dim); margin-left: 8px; }
+.row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.row:first-child { border-top: 0; }
+.row b { color: #fff; font-weight: 700; text-align: right; }
+.group-btn { width: 100%; display: flex; justify-content: space-between; align-items: center; background: none; border: 0; color: #fff; font: inherit; font-size: 17px; font-weight: 700; padding: 4px 0; }
+.ring { position: relative; flex: none; }
+.ring svg { display: block; transform: rotate(-90deg); }
+.ring-track { fill: none; stroke: var(--line); stroke-width: 8; }
+.ring-fill { fill: none; stroke: var(--red); stroke-width: 8; stroke-linecap: round; transition: stroke-dashoffset 1.2s cubic-bezier(.2, .8, .2, 1); }
+.ring-label { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.ring-label strong { font-size: 32px; font-weight: 800; color: #fff; line-height: 1; }
+.ring-label span { font-size: 12px; color: var(--dim); margin-top: 2px; }
+input { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--ink); color: var(--silver); font: inherit; }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+nav { position: fixed; left: 16px; right: 16px; bottom: calc(var(--bottom) + 12px); display: flex; gap: 4px; padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 99px; }
+nav button { flex: 1; display: grid; justify-items: center; gap: 2px; padding: 8px 0; border: 0; border-radius: 99px; background: none; color: var(--dim); font: inherit; font-size: 11px; }
+nav button[aria-current="page"] { background: var(--red); color: #fff; }
+@media (prefers-reduced-motion: reduce) { .ring-fill { transition: none; } }
+select { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--ink); color: var(--silver); font: inherit; }
+select:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.lbl { display: block; margin: 14px 0 6px; font-size: 14px; color: var(--dim); }
+.link { display: block; background: none; border: 0; color: var(--silver); font: inherit; font-size: 14px; text-decoration: underline; padding: 10px 0; }
+.msg { margin-top: 12px; font-size: 14px; }
+.msg.err { color: #fff; border-left: 3px solid var(--red); padding-left: 10px; }
+textarea { width: 100%; min-height: 72px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--ink); color: var(--silver); font: inherit; resize: vertical; }
+textarea:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.chip { min-width: 40px; padding: 9px 14px; border-radius: 99px; border: 1px solid var(--line); background: none; color: var(--dim); font: inherit; font-size: 14px; }
+.chip.on { background: var(--red); border-color: var(--red); color: #fff; }
+input[type="range"] { padding: 0; accent-color: var(--red); }
+.ex-head { width: 100%; display: flex; justify-content: space-between; gap: 12px; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); color: var(--silver); font: inherit; padding: 12px 0; }
+.ex-head b { color: #fff; font-weight: 700; text-align: right; }
+.ex-body { padding-bottom: 12px; }
+.ex-body p { margin-top: 8px; }
+.bar { height: 6px; border-radius: 9px; background: var(--line); overflow: hidden; margin: 12px 0; }
+.bar i { display: block; height: 100%; background: var(--red); transition: width .4s; }
+.big { width: 100%; padding: 56px 0; margin-top: 14px; border: 0; border-radius: 24px; background: var(--red); color: #fff; font: inherit; font-size: 72px; font-weight: 800; line-height: 1; }
+.big small { display: block; margin-top: 8px; font-size: 14px; font-weight: 600; }
+.big-time { font-size: 72px; font-weight: 800; color: #fff; text-align: center; margin-top: 24px; line-height: 1; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+svg text { fill: var(--dim); font-size: 10px; font-family: inherit; }
+.draw { stroke-dasharray: 1; stroke-dashoffset: 0; animation: draw 1s ease-out; }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+@media (prefers-reduced-motion: reduce) { .draw { animation: none; } }
+.cam video { width: 100%; max-height: 260px; object-fit: cover; border-radius: 16px; background: #000; transform: scaleX(-1); }
+.dash { max-width: 720px; margin: 0 auto; padding: 24px 20px 48px; }
+.dg { margin: 0 0 12px; }
+.dg-row { display: flex; gap: 8px; }
+.dg-row svg { flex: 1; min-width: 0; background: var(--ink); border: 1px solid var(--line); border-radius: 12px; }
+.dg figcaption { margin-top: 6px; }
+.dg-label { fill: #fff; font-size: 11px; font-weight: 700; }
+.dg-title { fill: var(--dim); font-size: 11px; }

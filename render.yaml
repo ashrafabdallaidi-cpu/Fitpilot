@@ -1,0 +1,19 @@
+# Optional web dashboard. The Android app does not need it.
+# Render: New > Blueprint > pick this repository, then fill in the two Supabase values.
+services:
+  - type: web
+    name: fitpilot-dashboard
+    runtime: static
+    buildCommand: npm install && npm run build:web
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false

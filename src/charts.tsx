@@ -11,7 +11,7 @@ export function Bars({ data, caption }: { data: Pt[]; caption: string }) {
         const bh = Math.max(d.value ? (d.value / max) * h : 0, 2);
         return (
           <g key={i}>
-            <rect x={i * (bw + gap)} y={h - bh} width={bw} height={bh} rx={3} fill="var(--red)" opacity={d.value ? 1 : 0.3} />
+            <rect x={i * (bw + gap)} y={h - bh} width={bw} height={bh} rx={Math.min(5, bw / 2)} fill={d.value && (d.value === max || i === data.length - 1) ? 'var(--red)' : 'var(--bar)'} />
             {i % every === 0 && <text x={i * (bw + gap) + bw / 2} y={h + 14} textAnchor="middle">{d.label}</text>}
           </g>
         );

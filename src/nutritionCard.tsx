@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { addFood, addWater, foodLog, foods, proteinRange, removeFood, totalsFor, WATER_GOAL_ML } from './nutrition';
+import { addFood, addWater, foodLog, foods, removeFood, totalsFor, WATER_GOAL_ML } from './nutrition';
 import { isoToday } from './log';
-import { load } from './store';
+import { getProfile } from './data/profile';
+import { dailyLimit, proteinTarget } from './calories';
+import { daySummary } from './report';
 
 export function NutritionCard() {
   const [, setTick] = useState(0);
@@ -11,13 +13,29 @@ export function NutritionCard() {
   const today = isoToday();
   const t = totalsFor(today);
   const entries = foodLog().filter((f) => f.date === today);
-  const kg = load<number | null>('weightKg', null);
-  const range = kg ? proteinRange(kg) : null;
+  const profile = getProfile();
+  const kg = profile.weightKg;
+  const range = kg ? proteinTarget(kg, profile.goal) : null;
   const food = foods.find((f) => f.id === foodId) ?? foods[0];
+  const limit = dailyLimit(profile);
+  const burnt = daySummary(today).burnedKcal;
+  const after = t.kcal + Math.round(food.kcal * portions);
 
   return (
     <div className="card">
-      <h2 style={{ margin: 0 }}>Water and food</h2>
+      <h2 style={{ margin: 0 }}>Calories, water and food</h2>
+      <div className="row"><span>Calories eaten</span><b>{t.kcal}{limit ? ` / ${limit}` : ''} kcal</b></div>
+      {limit ? (
+        <>
+          <div className="bar" aria-hidden="true"><i style={{ width: `${Math.min(100, (t.kcal / limit) * 100)}%` }} /></div>
+          {t.kcal > limit
+            ? <p className="msg err" role="alert">Over your limit by {t.kcal - limit} kcal today.</p>
+            : <p className="dim">{limit - t.kcal} kcal left today.</p>}
+        </>
+      ) : (
+        <p className="dim">No calorie limit yet. Fill in your date of birth, sex, height and weight on the Profile tab and FITPILOT sets one for you.</p>
+      )}
+      <div className="row"><span>Burnt in workouts you confirmed (estimate)</span><b>{burnt} kcal</b></div>
       <div className="row"><span>Water</span><b>{t.waterMl} / {WATER_GOAL_ML} ml</b></div>
       <div className="bar" aria-hidden="true"><i style={{ width: `${Math.min(100, (t.waterMl / WATER_GOAL_ML) * 100)}%` }} /></div>
       <div className="chips">
@@ -32,6 +50,7 @@ export function NutritionCard() {
       <div className="chips">
         {[0.5, 1, 1.5, 2].map((p) => <button key={p} className={`chip ${portions === p ? 'on' : ''}`} aria-pressed={portions === p} onClick={() => setPortions(p)}>{p}</button>)}
       </div>
+      {limit !== null && after > limit && <p className="msg err" role="alert">Adding this puts you {after - limit} kcal over your limit.</p>}
       <button className="btn" onClick={() => { addFood(food, portions); refresh(); }}>Add {food.name}</button>
       {entries.map((e) => (
         <div className="row" key={e.id}>
@@ -40,8 +59,8 @@ export function NutritionCard() {
         </div>
       ))}
       <div className="row"><span>Today’s protein</span><b>{t.protein} g</b></div>
-      {range && <p className="dim">General guidance for training is {range[0]}–{range[1]} g a day at {kg} kg.</p>}
-      <p className="dim" style={{ marginTop: 8 }}>Food values are estimates for typical portions. Eat enough: FITPILOT sets no calorie limit.</p>
+      {range && <p className="dim">General guidance for your goal is {range[0]}–{range[1]} g of protein a day at {kg} kg.</p>}
+      <p className="dim" style={{ marginTop: 8 }}>Food values are estimates for typical portions. Your limit is an estimate too. Eating far below it will not speed things up and can cost you muscle and energy.</p>
     </div>
   );
 }

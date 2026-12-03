@@ -1,5 +1,6 @@
 import { load, save } from './store';
 import { isoToday } from './log';
+import { inRange, saveProfile, WEIGHT_RANGE } from './data/profile';
 
 export const FIELDS = [
   ['weight', 'Weight', 'kg'], ['chest', 'Chest', 'cm'], ['waist', 'Waist', 'cm'], ['hip', 'Hip', 'cm'],
@@ -19,6 +20,8 @@ export function addMeasurement(values: Partial<Record<FieldKey, number>>): void 
   if (i >= 0) list[i] = { ...list[i], ...values };
   else list.push({ date, ...values });
   save('measures', list);
+  // Your latest weight is what the calorie limit and calorie estimates use
+  if (inRange(values.weight ?? null, WEIGHT_RANGE)) saveProfile({ weightKg: values.weight });
 }
 
 export const series = (key: FieldKey) =>

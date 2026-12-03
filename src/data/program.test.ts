@@ -4,8 +4,8 @@ import { ageOn, bmi } from './profile';
 
 describe('profile maths', () => {
   it('computes age around the birthday', () => {
-    expect(ageOn('2007-12-27', new Date(2026, 11, 1))).toBe(18);
-    expect(ageOn('2007-12-27', new Date(2026, 11, 27))).toBe(19);
+    expect(ageOn('2008-03-15', new Date(2026, 2, 14))).toBe(17);
+    expect(ageOn('2008-03-15', new Date(2026, 2, 15))).toBe(18);
   });
   it('computes BMI', () => {
     expect(bmi(55, 163.8)).toBeCloseTo(20.5, 1);

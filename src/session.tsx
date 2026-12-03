@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { gearLabel, type Day } from './data/program';
+import { exercises, gearLabel, type Day } from './data/program';
 import { howTo } from './data/instructions';
 import { buildSteps } from './steps';
-import { lastWeight, logSet } from './log';
+import { lastWeight } from './log';
+import { getProfile } from './data/profile';
+import { strengthKcal } from './calories';
+import { clearPending, confirmWorkout, defaultMinutes, pendingWorkout, savePending, summarise, type PendingSet } from './workouts';
 import { savedAlarm } from './alarms';
 import { speak } from './native';
 import { CAMERA_KIND } from './pose';
@@ -16,19 +19,29 @@ function say(text: string) {
   speak(text, v.rate, v.volume / 100, v.language).catch(() => undefined);
 }
 
-type Mode = 'ready' | 'work' | 'log' | 'rest' | 'done';
+type Mode = 'ready' | 'work' | 'log' | 'rest' | 'done' | 'saved';
 type Method = 'manual' | 'voice' | 'camera';
 
 export function SessionRunner({ day, week, onClose }: { day: Day; week: number; onClose: () => void }) {
+  // A workout left unconfirmed (app closed, phone locked) is offered for review instead of being lost
+  const [restored] = useState(() => {
+    const p = pendingWorkout();
+    return p && p.sets.length > 0 ? p : null;
+  });
   const [steps] = useState(() => buildSteps(day, week));
   const [i, setI] = useState(0);
-  const [mode, setMode] = useState<Mode>('ready');
+  const [mode, setMode] = useState<Mode>(() => (restored ? 'done' : 'ready'));
   const [method, setMethod] = useState<Method>('manual');
   const [reps, setReps] = useState(0);
   const [left, setLeft] = useState(0);
   const [weight, setWeight] = useState('');
   const [rpe, setRpe] = useState<number | null>(null);
-  const [totals, setTotals] = useState({ sets: 0, reps: 0, records: [] as string[] });
+  // Sets are held here until the user checks the whole workout and confirms it. Nothing counts before that.
+  const [pend, setPend] = useState<PendingSet[]>(() => restored?.sets ?? []);
+  const [minutes, setMinutes] = useState(() => (restored ? String(defaultMinutes(restored.startedAt, restored.sets)) : ''));
+  const [result, setResult] = useState<{ kcal: number; minutes: number; sets: number; reps: number; records: string[] } | null>(null);
+  const [askDiscard, setAskDiscard] = useState(false);
+  const startRef = useRef(restored?.startedAt ?? Date.now());
   const repsRef = useRef(0);
   const leftRef = useRef(0);
   const secRef = useRef(0);
@@ -41,7 +54,11 @@ export function SessionRunner({ day, week, onClose }: { day: Day; week: number; 
     return () => { lock?.release().catch(() => undefined); };
   }, []);
 
-  useEffect(() => { if (step) setWeight(lastWeight(step.ex.id)); }, [i]);
+  useEffect(() => {
+    if (!step) return;
+    const earlier = [...pend].reverse().find((s) => s.exerciseId === step.ex.id && s.weightKg !== null);
+    setWeight(earlier ? String(earlier.weightKg) : lastWeight(step.ex.id));
+  }, [i]);
   useEffect(() => { if (step && method === 'camera' && !CAMERA_KIND[step.ex.id]) setMethod('manual'); }, [i]);
 
   // Countdown for timed holds and rest, or paced voice counting. Foreground only.
@@ -91,14 +108,44 @@ export function SessionRunner({ day, week, onClose }: { day: Day; week: number; 
   function saveSet() {
     const timed = step.timed !== null;
     const w = Number(weight);
-    const { record } = logSet({
+    const entry: PendingSet = {
       exerciseId: step.ex.id, reps: timed ? 0 : reps, seconds: timed ? secRef.current : null,
-      weightKg: w > 0 ? w : null, difficulty: rpe, source: timed ? 'timed' : method,
-    });
-    setTotals((t) => ({ sets: t.sets + 1, reps: t.reps + (timed ? 0 : reps), records: record ? [...t.records, step.ex.name] : t.records }));
+      weightKg: w > 0 ? w : null, difficulty: rpe, source: timed ? 'timed' : method, at: Date.now(),
+    };
+    const next = [...pend, entry];
+    setPend(next);
+    savePending({ startedAt: startRef.current, title: day.title, sets: next }); // survives the app being closed
     setRpe(null);
-    if (i >= steps.length - 1) { setMode('done'); say('Workout complete. Well done.'); }
+    if (i >= steps.length - 1) { review(next); say('Workout complete. Well done.'); }
     else startRest();
+  }
+
+  function review(list: PendingSet[]) {
+    setMinutes(String(defaultMinutes(startRef.current, list)));
+    setAskDiscard(false);
+    setMode('done');
+  }
+
+  const kg = getProfile().weightKg;
+  const mins = Number(minutes.replace(',', '.'));
+  const minsOk = mins >= 1 && mins <= 300;
+  const sum = summarise(pend);
+
+  function saveWorkoutNow() {
+    if (!minsOk || pend.length === 0) return;
+    const { workout, records } = confirmWorkout({ startedAt: startRef.current, title: day.title, sets: pend }, mins, kg);
+    clearPending();
+    setResult({
+      kcal: workout.kcal, minutes: workout.minutes, sets: workout.sets, reps: workout.reps,
+      records: records.map((id) => exercises.find((e) => e.id === id)?.name ?? id),
+    });
+    setMode('saved');
+  }
+
+  function discard() {
+    if (!askDiscard) { setAskDiscard(true); return; }
+    clearPending();
+    onClose();
   }
 
   if (!step) {
@@ -107,8 +154,8 @@ export function SessionRunner({ day, week, onClose }: { day: Day; week: number; 
   const timed = step.timed !== null;
   const h = howTo[step.ex.id];
   const next = steps[i + 1];
-  const title = mode === 'done' ? 'Session complete' : mode === 'rest' ? 'Rest' : step.ex.name;
-  const doneCount = mode === 'done' ? steps.length : i + (mode === 'rest' || mode === 'log' ? 1 : 0);
+  const title = mode === 'done' ? 'Check your workout' : mode === 'saved' ? 'Workout saved' : mode === 'rest' ? 'Rest' : step.ex.name;
+  const doneCount = mode === 'done' || mode === 'saved' ? steps.length : i + (mode === 'rest' || mode === 'log' ? 1 : 0);
 
   return (
     <>
@@ -202,18 +249,37 @@ export function SessionRunner({ day, week, onClose }: { day: Day; week: number; 
       )}
 
       {mode === 'done' && (
+        <div className="card">
+          {restored && <p className="dim">This is an unfinished workout from {new Date(restored.startedAt).toLocaleString()}.</p>}
+          <p className="dim">Nothing from this workout is counted until you confirm it.</p>
+          <div className="row"><span>Sets</span><b>{sum.sets}</b></div>
+          <div className="row"><span>Reps counted</span><b>{sum.reps}</b></div>
+          {sum.holdSeconds > 0 && <div className="row"><span>Hold time</span><b>{sum.holdSeconds} s</b></div>}
+          <div className="row"><span>Average difficulty</span><b>{sum.avgRpe ?? 'Not rated'}</b></div>
+          <label className="lbl" htmlFor="w-min">Workout time in minutes. Change it if it looks wrong.</label>
+          <input id="w-min" inputMode="decimal" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
+          <div className="row"><span>Calories burnt (estimate)</span><b>{kg === null ? 'Add your weight on Profile' : minsOk ? strengthKcal(kg, mins, sum.avgRpe) : '—'}</b></div>
+          {!minsOk && <p className="msg err" role="alert">Enter a time between 1 and 300 minutes.</p>}
+          <button className="btn" disabled={!minsOk || pend.length === 0} onClick={saveWorkoutNow}>Confirm and save workout</button>
+          <button className="link" onClick={discard}>{askDiscard ? 'Tap again to discard. Nothing will be counted.' : 'Discard this workout'}</button>
+        </div>
+      )}
+
+      {mode === 'saved' && result && (
         <>
           <div className="card">
-            <div className="row"><span>Sets saved</span><b>{totals.sets}</b></div>
-            <div className="row"><span>Reps counted</span><b>{totals.reps}</b></div>
-            <div className="row"><span>New personal records</span><b>{totals.records.length ? totals.records.join(', ') : 'None this time'}</b></div>
+            <div className="row"><span>Sets saved</span><b>{result.sets}</b></div>
+            <div className="row"><span>Reps counted</span><b>{result.reps}</b></div>
+            <div className="row"><span>Workout time</span><b>{result.minutes} min</b></div>
+            <div className="row"><span>Calories burnt (estimate)</span><b>{kg === null ? '—' : result.kcal}</b></div>
+            <div className="row"><span>New personal records</span><b>{result.records.length ? result.records.join(', ') : 'None this time'}</b></div>
           </div>
           <button className="btn" onClick={onClose}>Close</button>
         </>
       )}
 
-      {mode !== 'done' && (
-        <button className="link" onClick={() => (totals.sets > 0 ? setMode('done') : onClose())}>End session</button>
+      {mode !== 'done' && mode !== 'saved' && (
+        <button className="link" onClick={() => (pend.length > 0 ? review(pend) : onClose())}>End session</button>
       )}
     </>
   );

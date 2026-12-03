@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AuthProvider, AuthScreen, NewPasswordScreen, useAuth } from './auth';
 import { supabase } from './lib/supabase';
-import { ProfileEditor } from './profileEditor';
+import { AccountEditor } from './accountEditor';
 import { Bars, Line } from './charts';
 import { FIELDS, type FieldKey } from './measure';
 import { fmtPace, fmtTime } from './runs';
@@ -142,7 +142,7 @@ function DashView({ email }: { email: string }) {
 
       {tab === 'account' && (
         <>
-          <ProfileEditor />
+          <AccountEditor />
           <button className="btn" onClick={signOut}>Sign out</button>
         </>
       )}

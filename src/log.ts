@@ -18,8 +18,11 @@ export function lastWeight(exerciseId: string): string {
   return prev ? String(prev.weightKg) : '';
 }
 
-/** Saves a set. A personal record needs an earlier set to beat, so the first entry is never flagged. */
-export function logSet(s: Omit<SetLog, 'date' | 'at'>): { record: boolean } {
+/**
+ * Saves a set. A personal record needs an earlier set to beat, so the first entry is never flagged.
+ * `at` is when the set was really done; it defaults to now.
+ */
+export function logSet(s: Omit<SetLog, 'date' | 'at'> & { at?: number }): { record: boolean } {
   const list = allSets();
   const before = list.filter((x) => x.exerciseId === s.exerciseId);
   const record =
@@ -27,6 +30,7 @@ export function logSet(s: Omit<SetLog, 'date' | 'at'>): { record: boolean } {
     ((s.reps > 0 && s.reps > Math.max(...before.map((x) => x.reps))) ||
       (s.seconds !== null && s.seconds > Math.max(0, ...before.map((x) => x.seconds ?? 0))) ||
       (s.weightKg !== null && s.weightKg > Math.max(0, ...before.map((x) => x.weightKg ?? 0))));
-  save(KEY, [...list, { ...s, date: isoToday(), at: Date.now() }]);
+  const at = s.at ?? Date.now();
+  save(KEY, [...list, { ...s, date: isoToday(new Date(at)), at }]);
   return { record };
 }

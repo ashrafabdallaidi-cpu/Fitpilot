@@ -4,14 +4,18 @@ Personal fitness coach for Android. React + TypeScript + Vite inside Capacitor 8
 
 ## What works in this version
 
-- Five-tab app: Home, Run, Workouts, Progress, Profile, in matte black, crimson and silver.
+- Five-tab app: Home, Run, Workouts, Progress, Profile, in matte black, electric crimson and soft silver, with Barlow Condensed headings, red glows and a floating pill navigation bar.
+- **Your details are yours.** The app ships with no personal data. Name, date of birth, sex, height, weight, activity level, goal, health conditions, fitness experience and running ability are typed on the Profile tab and stored on the phone. When you are signed in, name, date of birth, sex, height, weight, experience, running ability and units are copied to the `profiles` table (no new SQL is needed). Activity level, goal and health conditions stay on the phone, and the coach only sees conditions if you switch that on in the coach card.
+- **Daily calorie limit:** worked out from your profile with the Mifflin-St Jeor formula and your activity level. Goals are Lose fat slowly (a 10, 15 or 20 percent deficit depending on BMI, never more than 500 kcal), Stay the same weight, or Build muscle (small surplus). It never goes below the lowest limit for your size, sets no deficit if you are under 18 or your BMI is under 18.5, and shows protein guidance in grams. You can type your own number instead and switch back. Home shows eaten, left and over-limit warnings, including a warning before an added food would take you over.
+- **Calories burnt (estimates):** strength workouts use (MET - 1) x body weight x hours, with the MET chosen from your average difficulty score (3.5, 4.5 or 6.0). Runs and walks use distance and body weight. They are estimates, not measurements.
+- **Nothing counts until you check it.** A strength session is held as unfinished until you review it (sets, reps, minutes, calories) and press Confirm. Closing the app does not lose it: it is offered for review next time. A GPS run or walk ends as a draft: you check or correct the distance and minutes and confirm, or discard it. Progress shows the distance covered, time, pace, calories and all-time totals from confirmed sessions only.
 - 12-week programme data: three phases, your weekly schedule, 40 home-only exercises, run/walk interval progression.
 - Supabase accounts: sign up, sign in, sign out, "Forgot password" email, plus "Continue without an account" (local mode). Profile details save to the `profiles` table.
 - **Morning alarm (native Kotlin):** wake-up, preparation and start messages spoken by Android TextToSpeech at 5:15, 5:25 and 5:30 by default. Custom times, days, volume, speed, language, vibration, snooze and message text. Alarms use AlarmManager, are restored after reboot and on every app launch, and ask for exact-alarm permission when Android requires it.
 - **Device check:** Android version and API level, manufacturer and model, storage, battery, GPS, camera and sensors, with battery-settings help for Infinix XOS.
 - **Guided strength sessions:** today's exercises set by set, with a timer for holds, rest countdowns spoken aloud, tap counting or paced voice counting, weight used, difficulty score and personal-record detection. Camera counting is not built, so reps are only saved when you tap or confirm them.
 - **Exercise library:** all 40 home exercises with written instructions, common mistakes and safety notes, which you can also hear spoken.
-- **Water and food tracker** on Home with Kenyan staples (eggs, beans, ndengu, sukuma wiki, cabbage, ugali, rice, sweet potato, milk, fish, bananas, avocado, groundnuts). Values are estimates for typical portions and are labelled that way. There is no calorie limit.
+- **Water and food tracker** on Home with Kenyan staples (eggs, beans, ndengu, sukuma wiki, cabbage, ugali, rice, sweet potato, milk, fish, bananas, avocado, groundnuts). Values are estimates for typical portions and are labelled that way. Food counts against your daily calorie limit.
 - **Progress:** daily report, 7-day summary, strength charts for chest, arms, forearms, shoulders, neck, glutes and core, and body measurements with trend charts. Changes are only shown when two or more entries exist.
 - **GPS run and walk tracker (native Kotlin foreground service):** keeps tracking with the screen locked or the app minimised. Live time, distance, pace, speed, average pace, estimated calories, GPS quality and route. Pause, resume and stop. Spoken pace coaching against your target (slow down, speed up, on target) with filtering for weak GPS and spacing between messages, kilometre calls, guided warm-up, jog, recovery and cool-down phases with 3-2-1 countdowns, and the spoken finish message. Walk mode covers the evening walk. If location is denied you can log a session by hand.
 - **Camera rep counting (on-device MediaPipe pose detection):** push-up variations, squats and reverse lunges. Place the phone so your whole body is in view, side on. A rep counts only after a full down and up, each rep is announced, and you confirm or correct the count before saving. Frames are processed on the phone and never recorded or uploaded. The pose model and WASM files are copied into the app at build time by `scripts/prepare-camera.mjs`.
@@ -22,9 +26,9 @@ Personal fitness coach for Android. React + TypeScript + Vite inside Capacitor 8
 - **Ask the coach:** a Supabase Edge Function calls Google's Gemini with a key that lives only in Supabase. The app shows what is sent.
 - **Personal records:** best reps, heaviest weight and longest hold for each exercise, plus your longest run and fastest pace (runs of 1 km or more), shown on Progress. A set that beats an earlier one is flagged at the end of your session. Records upload to Supabase (`personal_records`) and show on the dashboard.
 - **Labelled diagrams:** 27 of the 40 exercises show side-view start and finish diagrams with the muscle worked and a movement arrow, in the library and before each set. They are simple stick figures, not photos or video. Diagrams that only approximate an exercise say so; the other 13 show a note to follow the written steps.
-- **New logo and launcher icon:** a weight plate crossed by a paper plane (FIT + PILOT), in crimson, silver and matte black. It is the app icon (adaptive and legacy), the favicon and the mark on Home and the sign-in screen. Source files: `assets/icon.svg`, `assets/icon-only.png`.
+- **Logo and launcher icon:** your red F-and-arrow logo (`assets/logo-source.jpg`) is the app icon (adaptive, legacy and round, on black), the splash screen, the favicon and the mark on Home and the sign-in screen. `native/res/` holds the Android icon and splash images, which `scripts/apply-native.py` copies into the generated `android/` project. Android keeps the old icon cached, so uninstall the earlier build before installing this one.
 - **Workouts screen in the style of your references:** tabs for Muscle library, 12-week plan and Arms and upper. The library has a chip for each muscle group and cards with the diagram, numbered steps, common mistakes, safety notes and a spoken version. A Diagrams chip turns the diagrams on or off. Arms and upper shows strength, personal records and arm, forearm, shoulder and neck measurements.
-- Unit tests for the programme, alarm, session, nutrition, measurement, run, camera-counting and sync logic. A separate `Checks` workflow runs lint, type checks and tests. Debug and signed release APK workflows.
+- Unit tests for the programme, alarm, session, nutrition, calorie plan, profile, workout confirmation, measurement, run, camera-counting and sync logic. A separate `Checks` workflow runs lint, type checks and tests. Debug and signed release APK workflows.
 
 ## Not built yet
 
@@ -67,9 +71,9 @@ Run `npm install` once locally and commit `package-lock.json`. Needs Node 22+. T
 - Camera rep counting will be native (CameraX + MediaPipe Pose Landmarker). Frames stay on the phone.
 - No secrets in the APK. Any AI coaching (Google AI Studio, OpenRouter, Grok) goes through a Supabase Edge Function that holds the key.
 - Android 16 is edge-to-edge, so the UI respects safe-area insets.
-- At 163.8 cm, 50–59 kg is BMI 18.6–22.0. The app sets no weight-loss target and tracks waist, strength and photos.
+- The calorie limit is general guidance computed from what you type, not medical advice. Under 18 the app sets no weight-loss target, and a doctor or dietitian should guide any cut.
 
-Palette: `#090909`, `#181818`, `#DC143C`, `#E5E7EB`. Font: Archivo, bundled for offline use.
+Palette: matte black `#090909`, cards `#151517`, electric crimson `#E6082C`, soft silver `#ECECEC`. Fonts: Archivo (body) and Barlow Condensed (headings), both bundled for offline use through `@fontsource`.
 
 ## Supabase and Render setup (after the steps above)
 

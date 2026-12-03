@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Home, Footprints, Dumbbell, TrendingUp, User } from 'lucide-react';
 import { AuthProvider, AuthScreen, NewPasswordScreen, useAuth } from './auth';
 import { supabase } from './lib/supabase';
@@ -20,9 +20,12 @@ function Shell() {
   // Re-register alarms on every launch so they survive updates and permission changes
   useEffect(() => { syncAlarms(savedAlarm()).catch(() => undefined); }, []);
   useAutoSync();
+  // A new tab starts at the top instead of keeping the previous tab's scroll position
+  const screenRef = useRef<HTMLElement>(null);
+  useEffect(() => { screenRef.current?.scrollTo?.(0, 0); }, [active]);
   return (
     <div className="app">
-      <main className="screen">
+      <main className="screen" ref={screenRef}>
         <View />
       </main>
       <nav aria-label="Main">

@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { allSets } from './log';
 import { foodLog, waterLog } from './nutrition';
 import { runLog } from './runs';
+import { workoutLog } from './workouts';
 import { measurements } from './measure';
 import { exercises } from './data/program';
 import { daySummary } from './report';
@@ -147,7 +148,7 @@ export async function syncAll(sb: SupabaseClient, userId: string): Promise<numbe
       neck_cm: m.neck ?? null, thigh_cm: m.thigh ?? null,
     })), { onConflict: 'user_id,measured_on' })).error);
   }
-  const days = new Set([...allSets().map((s) => s.date), ...runLog().map((r) => r.date), ...waterLog().map((w) => w.date), ...foodLog().map((f) => f.date)]);
+  const days = new Set([...allSets().map((s) => s.date), ...runLog().map((r) => r.date), ...workoutLog().map((w) => w.date), ...waterLog().map((w) => w.date), ...foodLog().map((f) => f.date)]);
   const daily = [...days].map((date) => {
     const d = daySummary(date);
     return {

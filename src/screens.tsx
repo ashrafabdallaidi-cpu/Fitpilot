@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { exercises, gearLabel, groupLabel, mmss, phaseOf, phases, plan, programmeDay, runIntervals, schedule, type Group } from './data/program';
-import { ageOn, bmi, bmiGuidance, profile } from './data/profile';
-import { load, save } from './store';
+import { ageOf, firstName, getProfile, missingFields } from './data/profile';
+import { savedAlarm } from './alarms';
+import { CalorieCard } from './calorieCard';
 import { supabase } from './lib/supabase';
 import { useAuth } from './auth';
 import { ProfileEditor } from './profileEditor';
@@ -50,19 +51,23 @@ export function HomeScreen() {
   const hello = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const items = plan(today, week);
   const r = runIntervals(week);
+  const me = getProfile();
+  const first = firstName(me);
+  const missing = missingFields(me);
+  const alarm = savedAlarm();
   if (training) return <SessionRunner day={today} week={week} onClose={() => setTraining(false)} />;
   if (running) return <RunTracker week={week} onClose={() => setRunning(false)} />;
   return (
     <>
       <Brand />
-      <h1>{hello}, {profile.firstName}</h1>
+      <h1>{first ? `${hello}, ${first}` : hello}</h1>
       <p className="dim">Week {week} of 12 · {phase.name}</p>
       <div className="card hero">
         <Ring value={day / 84} label={String(day)} sub="of 84 days" />
         <div>
           <p className="dim">Today</p>
           <h2 style={{ margin: '2px 0 6px' }}>{today.title}</h2>
-          <p className="dim">Wake-up {profile.wakeUp} · session {profile.trainingWindow.start}</p>
+          <p className="dim">{alarm.enabled ? `Wake-up ${alarm.wake} · session ${alarm.session}` : 'Morning alarm is off. You can set one on Profile.'}</p>
         </div>
       </div>
       <div className="card">
@@ -82,6 +87,12 @@ export function HomeScreen() {
         {items.length > 0 && <button className="btn" onClick={() => setTraining(true)}>Start strength session</button>}
         {today.run && <button className="btn" onClick={() => setRunning(true)}>Start run</button>}
       </div>
+      {missing.length > 0 && (
+        <div className="card">
+          <h2 style={{ margin: 0 }}>Set up your profile</h2>
+          <p className="dim" style={{ marginTop: 6 }}>Open the Profile tab and add your {missing.join(', ')}. FITPILOT uses only what you enter to set your calorie limit and estimate the calories you burn. Nothing is filled in for you.</p>
+        </div>
+      )}
       <NutritionCard />
     </>
   );
@@ -102,41 +113,20 @@ export function ProgressScreen() {
 
 export function ProfileScreen() {
   const { session, signOut } = useAuth();
-  const [w, setW] = useState(() => {
-    const v = load<number | null>('weightKg', null);
-    return v ? String(v) : '';
-  });
-  const kg = parseFloat(w);
-  const valid = kg >= 30 && kg <= 200;
-  useEffect(() => {
-    if (!valid) return;
-    save('weightKg', kg);
-    const sb = supabase;
-    if (!sb || !session) return;
-    const uid = session.user.id;
-    // Supabase queries only run when awaited or .then() is called
-    const t = setTimeout(() => {
-      sb.from('profiles').update({ weight_kg: kg }).eq('id', uid).then(() => undefined);
-    }, 600);
-    return () => clearTimeout(t);
-  }, [w, valid, kg, session]);
-  const b = valid ? bmi(kg, profile.heightCm) : null;
+  const [, setRev] = useState(0);
+  const me = getProfile();
+  const age = ageOf(me);
+  const summary = [age !== null ? `${age} years` : '', me.heightCm ? `${me.heightCm} cm` : '', me.weightKg ? `${me.weightKg} kg` : '', me.sex].filter(Boolean).join(' · ');
   return (
     <>
-      <h1>{profile.name}</h1>
-      <p className="dim">{ageOn(profile.dob)} years · {profile.heightCm} cm · {profile.sex}</p>
+      <h1>{me.name.trim() || 'Your profile'}</h1>
+      <p className="dim">{summary || 'Fill in your details below. They stay on this phone unless you sign in to back them up.'}</p>
       <div className="card">
         <p className="dim">{session ? session.user.email : 'Local mode. Data stays on this phone.'}</p>
         {supabase && <button className="btn" onClick={signOut}>{session ? 'Sign out' : 'Sign in or create account'}</button>}
       </div>
-      <div className="card">
-        <label htmlFor="kg" className="dim">Confirm your weight (kg). You reported {profile.reportedWeightKg[0]}–{profile.reportedWeightKg[1]}.</label>
-        <input id="kg" inputMode="decimal" value={w} onChange={(e) => setW(e.target.value)} placeholder="e.g. 55" style={{ marginTop: 8 }} />
-        {b !== null && (
-          <p className="dim" style={{ marginTop: 10 }}>BMI {b.toFixed(1)}. {bmiGuidance(b)}</p>
-        )}
-      </div>
-      <ProfileEditor />
+      <ProfileEditor onSaved={() => setRev((r) => r + 1)} />
+      <CalorieCard />
       <SyncCard />
       <CoachCard />
       <AlarmCard />

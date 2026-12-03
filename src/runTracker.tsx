@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { FitPilot, isNative, type RunSnapshot } from './native';
 import { savedAlarm } from './alarms';
-import { buildPhases, fmtPace, fmtTime, kcalFor, parsePace, runLog, saveRun, thin, type RunLog } from './runs';
+import { buildPhases, fmtPace, fmtTime, kcalFor, parsePace, runLog, saveRun, thin } from './runs';
 import { runIntervals, mmss } from './data/program';
 import { load, save } from './store';
+import { getProfile } from './data/profile';
 
 type Prefs = { mode: 'run' | 'walk'; target: string; coach: boolean; guided: boolean };
+
+const minText = (sec: number) => String(Math.round(sec / 6) / 10);
 
 function Route({ pts }: { pts: [number, number][] }) {
   if (pts.length < 2) return null;
@@ -26,12 +29,16 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
   const [snap, setSnap] = useState<RunSnapshot | null>(null);
   const [route, setRoute] = useState<[number, number][]>([]);
   const [msg, setMsg] = useState('');
-  const [saved, setSaved] = useState<RunLog | null>(null);
-  const [ack, setAck] = useState(0);
+  // The start time of the last finished run the user has dealt with (saved or discarded). Kept on the phone.
+  const [ack, setAck] = useState(() => load<number>('runAck', 0));
+  const [check, setCheck] = useState({ km: '', min: '' });
   const [manual, setManual] = useState({ km: '', min: '' });
   const [, setTick] = useState(0);
   const seen = useRef(0);
-  const kg = load<number | null>('weightKg', null) ?? 55;
+  const kg = getProfile().weightKg;
+  // Calories need the user's weight from the Profile screen; without it there is no estimate
+  const kcalOf = (mode: 'run' | 'walk', km: number) => (kg ? kcalFor(mode, km, kg) : 0);
+  const kcalText = (mode: 'run' | 'walk', km: number) => (kg ? String(kcalFor(mode, km, kg)) : 'Add your weight on Profile');
 
   useEffect(() => { save('runPrefs', p); }, [p]);
 
@@ -53,15 +60,13 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
     return () => { live = false; window.clearInterval(id); };
   }, []);
 
-  // When a run finishes, save it once
+  const done = (r: RunSnapshot) => ack === r.startedAt || runLog().some((x) => x.startedAt === r.startedAt);
+  const view = snap?.active ? 'active' : snap?.finished && !done(snap) ? 'summary' : 'idle';
+
+  // A finished run is only a draft. Fill the boxes with what GPS measured so the user can check and correct them.
   useEffect(() => {
-    if (!snap || !snap.finished || snap.active || saved?.startedAt === snap.startedAt) return;
-    const km = snap.distanceM / 1000;
-    setSaved(saveRun({
-      mode: snap.mode, startedAt: snap.startedAt, durationS: snap.activeSec, distanceM: Math.round(snap.distanceM),
-      avgPaceSec: km > 0.01 ? snap.activeSec / km : null, kcal: kcalFor(snap.mode, km, kg), route: thin(route),
-    }));
-  }, [snap]);
+    if (view === 'summary' && snap) setCheck({ km: (snap.distanceM / 1000).toFixed(2), min: minText(snap.activeSec) });
+  }, [view, snap?.startedAt]);
 
   async function start() {
     setMsg('');
@@ -71,7 +76,6 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
     const v = savedAlarm();
     seen.current = 0;
     setRoute([]);
-    setSaved(null);
     try {
       await FitPilot.startRun({
         mode: p.mode, targetPaceSec: p.mode === 'run' ? parsePace(p.target) ?? 0 : 0, coach: p.coach,
@@ -85,14 +89,46 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
   function logByHand() {
     const km = Number(manual.km), min = Number(manual.min);
     if (!(km > 0) || !(min > 0)) return setMsg('Enter a distance and minutes greater than zero.');
-    saveRun({ mode: p.mode, startedAt: Date.now(), durationS: Math.round(min * 60), distanceM: Math.round(km * 1000), avgPaceSec: (min * 60) / km, kcal: kcalFor(p.mode, km, kg), route: [], manual: true });
+    saveRun({ mode: p.mode, startedAt: Date.now(), durationS: Math.round(min * 60), distanceM: Math.round(km * 1000), avgPaceSec: (min * 60) / km, kcal: kcalOf(p.mode, km), route: [], manual: true });
     setManual({ km: '', min: '' });
     setMsg('Saved.');
     setTick((t) => t + 1);
   }
 
-  const view = snap?.active ? 'active' : snap?.finished && snap.startedAt !== ack ? 'summary' : 'idle';
   const iv = runIntervals(week);
+
+  // What the user typed, unless they left it as measured, in which case the exact measured values are kept
+  const checked = (s: RunSnapshot) => {
+    const km = Number(check.km.replace(',', '.')), min = Number(check.min.replace(',', '.'));
+    const distanceM = check.km === (s.distanceM / 1000).toFixed(2) ? Math.round(s.distanceM) : Math.round(km * 1000);
+    const durationS = check.min === minText(s.activeSec) ? s.activeSec : Math.round(min * 60);
+    return { ok: distanceM > 0 && durationS > 0, distanceM, durationS, km: distanceM / 1000 };
+  };
+
+  function resolve(s: RunSnapshot) {
+    save('runAck', s.startedAt);
+    setAck(s.startedAt);
+  }
+
+  function confirmRun() {
+    if (!snap) return;
+    const c = checked(snap);
+    if (!c.ok) return setMsg('Enter a distance and minutes greater than zero.');
+    saveRun({
+      mode: snap.mode, startedAt: snap.startedAt, durationS: c.durationS, distanceM: c.distanceM,
+      avgPaceSec: c.km > 0.01 ? c.durationS / c.km : null, kcal: kcalOf(snap.mode, c.km), route: thin(route),
+    });
+    resolve(snap);
+    setMsg('Saved.');
+    onClose?.();
+  }
+
+  function discardRun() {
+    if (!snap) return;
+    resolve(snap);
+    setMsg('');
+    onClose?.();
+  }
 
   return (
     <>
@@ -153,28 +189,36 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
               <div className="row"><span>Pace now</span><b>{fmtPace(cur)} /km</b></div>
               <div className="row"><span>Speed</span><b>{(snap.speedMs * 3.6).toFixed(1)} km/h</b></div>
               <div className="row"><span>Average pace</span><b>{fmtPace(km > 0.01 ? snap.activeSec / km : null)} /km</b></div>
-              <div className="row"><span>Calories (estimate)</span><b>{kcalFor(snap.mode, km, kg)}</b></div>
+              <div className="row"><span>Calories (estimate)</span><b>{kcalText(snap.mode, km)}</b></div>
               <div className="row"><span>GPS signal</span><b>{gps}</b></div>
             </div>
             <Route pts={route} />
             <button className="btn" onClick={() => (snap.paused ? FitPilot.resumeRun() : FitPilot.pauseRun()).catch(() => undefined)}>{snap.paused ? 'Resume' : 'Pause'}</button>
-            <button className="btn" onClick={() => FitPilot.stopRun().catch(() => undefined)}>Stop and save</button>
+            <button className="btn" onClick={() => FitPilot.stopRun().catch(() => undefined)}>Stop and review</button>
           </>
         );
       })()}
 
-      {view === 'summary' && snap && (
-        <>
-          <div className="card">
-            <div className="row"><span>Distance</span><b>{(snap.distanceM / 1000).toFixed(2)} km</b></div>
-            <div className="row"><span>Time</span><b>{fmtTime(snap.activeSec)}</b></div>
-            <div className="row"><span>Average pace</span><b>{fmtPace(saved?.avgPaceSec ?? null)} /km</b></div>
-            <div className="row"><span>Calories (estimate)</span><b>{saved?.kcal ?? '…'}</b></div>
-          </div>
-          <Route pts={route} />
-          <button className="btn" onClick={() => { setAck(snap.startedAt); onClose?.(); }}>Done</button>
-        </>
-      )}
+      {view === 'summary' && snap && (() => {
+        const c = checked(snap);
+        return (
+          <>
+            <div className="card">
+              <p className="dim">Check your {snap.mode}. It is not counted until you confirm. GPS can drift, so correct the distance or time if it looks wrong.</p>
+              <div className="grid2">
+                <div><label className="lbl" htmlFor="ck-km">Distance (km)</label><input id="ck-km" inputMode="decimal" value={check.km} onChange={(e) => setCheck({ ...check, km: e.target.value })} /></div>
+                <div><label className="lbl" htmlFor="ck-min">Minutes</label><input id="ck-min" inputMode="decimal" value={check.min} onChange={(e) => setCheck({ ...check, min: e.target.value })} /></div>
+              </div>
+              <div className="row"><span>Average pace</span><b>{fmtPace(c.ok && c.km > 0.01 ? c.durationS / c.km : null)} /km</b></div>
+              <div className="row"><span>Calories (estimate)</span><b>{c.ok ? kcalText(snap.mode, c.km) : '—'}</b></div>
+            </div>
+            <Route pts={route} />
+            {msg && <p className="msg err" role="alert">{msg}</p>}
+            <button className="btn" disabled={!c.ok} onClick={confirmRun}>Confirm and save</button>
+            <button className="link" onClick={discardRun}>Discard this {snap.mode}</button>
+          </>
+        );
+      })()}
     </>
   );
 }

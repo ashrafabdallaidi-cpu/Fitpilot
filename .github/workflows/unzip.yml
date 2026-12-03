@@ -1,43 +1,57 @@
-name: Unzip project
-# Upload fitpilot.zip to the repository root, then run this workflow (Actions > Unzip project > Run workflow).
-# It unpacks the zip into the repository, deletes the zip, and commits everything.
-# Needs a repository secret named UNZIP_TOKEN: a GitHub personal access token with the "repo" and "workflow" scopes.
-# (The built-in token is not allowed to add .github/workflows files, so this one is required.)
+name: Unzip
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - "*.zip"
+      - ".github/workflows/unzip.yml"
+
+# The built-in GitHub token is used automatically. No token or secret needs to be created.
+permissions:
+  contents: write
 
 jobs:
   unzip:
     runs-on: ubuntu-latest
     steps:
-      - name: Check token
-        env:
-          T: ${{ secrets.UNZIP_TOKEN }}
-        run: |
-          test -n "$T" || { echo "Add a repository secret named UNZIP_TOKEN (token with repo and workflow scopes)."; exit 1; }
-
       - uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.UNZIP_TOKEN }}
 
-      - name: Unzip
+      - name: Unzip the project into the repository
         run: |
-          zip=$(find . -maxdepth 1 -name '*.zip' | head -n 1)
-          test -n "$zip" || { echo "No .zip found. Upload fitpilot.zip to the repository root first."; exit 1; }
-          unzip -q "$zip" -d "$RUNNER_TEMP/x"
-          src="$RUNNER_TEMP/x"
-          if [ -d "$src/fitpilot" ]; then src="$src/fitpilot"; fi
-          cp -a "$src"/. .
-          rm -f "$zip"
-          ls -A
+          set -e
+          ZIP=$(ls -- *.zip 2>/dev/null | head -n 1 || true)
+          if [ -z "$ZIP" ]; then
+            echo "::warning::No .zip file in the top folder of the repository. Upload fitpilot.zip there, then run this workflow again."
+            exit 0
+          fi
+          echo "Unzipping $ZIP"
+          rm -rf "$RUNNER_TEMP/x"
+          mkdir -p "$RUNNER_TEMP/x"
+          unzip -q -o "$ZIP" -d "$RUNNER_TEMP/x"
+          SRC="$RUNNER_TEMP/x"
+          # If everything sits inside one folder (fitpilot/), use the contents of that folder
+          if [ "$(ls -A "$SRC" | wc -l)" -eq 1 ] && [ -d "$SRC/$(ls -A "$SRC")" ]; then
+            SRC="$SRC/$(ls -A "$SRC")"
+          fi
+          # GitHub does not let the built-in token write workflow files, so park them in _workflows/
+          if [ -d "$SRC/.github/workflows" ]; then
+            mkdir -p _workflows
+            cp "$SRC"/.github/workflows/*.yml _workflows/
+            rm -rf "$SRC/.github"
+          fi
+          cp -a "$SRC"/. .
+          rm -f -- "$ZIP"
 
-      - name: Commit
+      - name: Commit the unzipped files
         run: |
-          git config user.name "github-actions"
-          git config user.email "github-actions@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet && { echo "Nothing to commit."; exit 0; }
-          git commit -m "Unzip FITPILOT project"
+          if git diff --cached --quiet; then
+            echo "Nothing to commit"
+            exit 0
+          fi
+          git commit -q -m "Unzip project"
           git push
           

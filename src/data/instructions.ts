@@ -1,4 +1,4 @@
-// [how to do it, common mistake, safety]. Spoken aloud by the "Hear it" button and before sets.
+// [how to do it, common mistake, safety]. Shown as written steps. The coach counts reps aloud but does not read these out.
 const NECK = 'Use about 20% effort and never jerk. Stop with any pain, numbness or tingling and see a clinician.';
 
 export const howTo: Record<string, readonly [string, string, string]> = {

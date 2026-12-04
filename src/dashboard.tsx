@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AuthProvider, AuthScreen, NewPasswordScreen, useAuth } from './auth';
+import { AuthProvider, AuthScreen, useAuth } from './auth';
 import { supabase } from './lib/supabase';
 import { AccountEditor } from './accountEditor';
 import { Bars, Line } from './charts';
@@ -151,11 +151,10 @@ function DashView({ email }: { email: string }) {
 }
 
 function Gate() {
-  const { session, ready, recovering } = useAuth();
+  const { session, ready } = useAuth();
   if (!ready) return null;
-  if (recovering) return <NewPasswordScreen />;
   if (!supabase) return <main className="dash"><h1>FITPILOT dashboard</h1><p className="msg err">This site was built without Supabase settings. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY and redeploy.</p></main>;
-  if (!session) return <AuthScreen allowLocal={false} />;
+  if (!session) return <AuthScreen />;
   return <DashView email={session.user.email ?? ''} />;
 }
 

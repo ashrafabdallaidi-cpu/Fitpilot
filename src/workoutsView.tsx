@@ -6,9 +6,12 @@ import { Bars, Line } from './charts';
 import { FIELDS, change, series, type FieldKey } from './measure';
 import { recordLines } from './records';
 import { setsPerDay } from './report';
-import { savedAlarm } from './alarms';
-import { speak } from './native';
 import { load, save } from './store';
+import { getProfile } from './data/profile';
+import { buildExerciseSteps } from './steps';
+import { SessionRunner } from './session';
+import { tickDone, tickOf, untickDone } from './ticks';
+import { requestSync } from './sync';
 
 type Tab = 'library' | 'plan' | 'arms';
 const TABS: [Tab, string][] = [['library', 'Muscle library'], ['plan', '12-week plan'], ['arms', 'Arms and upper']];
@@ -18,16 +21,12 @@ const UPPER: Group[] = ['biceps', 'triceps', 'forearms', 'shoulders', 'neck'];
 const ARM_FIELDS: FieldKey[] = ['arm', 'forearm', 'shoulder', 'neck'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-function Card({ e, diagrams }: { e: Exercise; diagrams: boolean }) {
+function Card({ e, diagrams, onTick, onCoach }: { e: Exercise; diagrams: boolean; onTick: (e: Exercise, on: boolean) => void; onCoach: (e: Exercise) => void }) {
   const h = howTo[e.id];
   const steps = h ? h[0].split(/(?<=[.!?])\s+/) : [];
-  const hear = () => {
-    if (!h) return;
-    const v = savedAlarm();
-    speak(`${e.name}. ${h[0]} Avoid: ${h[1]} Safety: ${h[2]}`, v.rate, v.volume / 100, v.language).catch(() => undefined);
-  };
+  const tick = tickOf(e.id);
   return (
-    <article className="xcard">
+    <article className={`xcard ${tick ? 'ticked' : ''}`}>
       <p className="xmeta">{LEVEL[e.level]} · {gearLabel[e.gear]}</p>
       <div className="xhead"><h3>{e.name}</h3><span className="tag">{e.sets}</span></div>
       {diagrams && <ExerciseDiagram id={e.id} />}
@@ -39,7 +38,11 @@ function Card({ e, diagrams }: { e: Exercise; diagrams: boolean }) {
         </div>
       )}
       <p className="dim">Rest {e.rest} s between sets</p>
-      <button className="chip" onClick={hear}>Hear it</button>
+      <label className="tick">
+        <input type="checkbox" checked={!!tick} disabled={!!tick && !tick.owns} onChange={(ev) => onTick(e, ev.target.checked)} />
+        <span>{tick ? (tick.owns ? 'Done today' : 'Done today, in your workout') : 'Mark as done'}</span>
+      </label>
+      <button className="chip" onClick={() => onCoach(e)}>Coach me through it</button>
     </article>
   );
 }
@@ -51,6 +54,8 @@ export function WorkoutsView() {
   const [armGroup, setArmGroup] = useState<'all' | Group>('all');
   const [field, setField] = useState<FieldKey>('arm');
   const { week } = programmeDay();
+  const [coaching, setCoaching] = useState<Exercise | null>(null);
+  const [, refresh] = useState(0);
   const upperGroups = armGroup === 'all' ? UPPER : [armGroup];
   const ch = change(field);
   const meta = FIELDS.find((f) => f[0] === field)!;
@@ -58,6 +63,18 @@ export function WorkoutsView() {
     const ex = exercises.find((x) => x.id === r.exerciseId);
     return !!ex && UPPER.includes(ex.group);
   });
+
+  // Checking an exercise logs it for today, adds it to Progress and uploads it
+  const onTick = (e: Exercise, on: boolean) => {
+    if (on) tickDone(e, week, getProfile().weightKg);
+    else untickDone(e.id);
+    requestSync();
+    refresh((n) => n + 1);
+  };
+
+  if (coaching) {
+    return <SessionRunner steps={buildExerciseSteps(coaching, week)} title={coaching.name} week={week} onClose={() => { setCoaching(null); refresh((n) => n + 1); }} />;
+  }
 
   return (
     <>
@@ -77,7 +94,7 @@ export function WorkoutsView() {
             <p className="msg err" role="note">Neck safety: only gentle holds and posture work. Never neck bridges or heavy neck loading. Stop and see a clinician for pain, dizziness, tingling or numbness.</p>
           )}
           <div className="xgrid">
-            {exercises.filter((e) => e.group === group).map((e) => <Card key={e.id} e={e} diagrams={diagrams} />)}
+            {exercises.filter((e) => e.group === group).map((e) => <Card key={e.id} e={e} diagrams={diagrams} onTick={onTick} onCoach={setCoaching} />)}
           </div>
         </>
       )}

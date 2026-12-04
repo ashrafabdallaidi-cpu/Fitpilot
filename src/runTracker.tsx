@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { FitPilot, isNative, type RunSnapshot } from './native';
-import { savedAlarm } from './alarms';
+import { COACH_VOICE } from './voice';
+import { NextWorkout, PICK } from './nextWorkout';
+import { SessionRunner } from './session';
+import { buildSteps } from './steps';
 import { buildPhases, fmtPace, fmtTime, kcalFor, parsePace, runLog, saveRun, thin } from './runs';
-import { runIntervals, mmss } from './data/program';
+import { runIntervals, mmss, type Group } from './data/program';
 import { load, save } from './store';
 import { getProfile } from './data/profile';
 
-type Prefs = { mode: 'run' | 'walk'; target: string; coach: boolean; guided: boolean };
+type Prefs = { mode: 'run' | 'walk'; target: string; coach: boolean; guided: boolean; goalKm: number };
+const GOALS_KM = [1, 2, 3, 5];
 
 const minText = (sec: number) => String(Math.round(sec / 6) / 10);
 
@@ -25,7 +29,7 @@ function Route({ pts }: { pts: [number, number][] }) {
 }
 
 export function RunTracker({ week, onClose }: { week: number; onClose?: () => void }) {
-  const [p, setP] = useState<Prefs>(() => load<Prefs>('runPrefs', { mode: 'run', target: '7:30', coach: true, guided: true }));
+  const [p, setP] = useState<Prefs>(() => ({ mode: 'run', target: '7:30', coach: true, guided: true, goalKm: 2, ...load<Partial<Prefs>>('runPrefs', {}) }));
   const [snap, setSnap] = useState<RunSnapshot | null>(null);
   const [route, setRoute] = useState<[number, number][]>([]);
   const [msg, setMsg] = useState('');
@@ -34,6 +38,9 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
   const [check, setCheck] = useState({ km: '', min: '' });
   const [manual, setManual] = useState({ km: '', min: '' });
   const [, setTick] = useState(0);
+  // After a saved run the coach suggests the next workout and the user picks the muscle group
+  const [nextUp, setNextUp] = useState(false);
+  const [train, setTrain] = useState<Group | null>(null);
   const seen = useRef(0);
   const kg = getProfile().weightKg;
   // Calories need the user's weight from the Profile screen; without it there is no estimate
@@ -73,13 +80,13 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
     if (!isNative) return setMsg('Tracking only runs in the installed Android app.');
     const r = await FitPilot.requestPermissions({ permissions: ['location', 'notifications'] }).catch(() => null);
     if (!r || r.location !== 'granted') return setMsg('Location is off, so GPS tracking cannot start. You can log a session by hand below.');
-    const v = savedAlarm();
     seen.current = 0;
     setRoute([]);
     try {
       await FitPilot.startRun({
         mode: p.mode, targetPaceSec: p.mode === 'run' ? parsePace(p.target) ?? 0 : 0, coach: p.coach,
-        phases: p.mode === 'run' && p.guided ? buildPhases(week) : [], rate: v.rate, volume: v.volume, language: v.language,
+        phases: p.mode === 'run' && p.guided ? buildPhases(week) : [], rate: COACH_VOICE.rate, volume: COACH_VOICE.volume * 100, language: COACH_VOICE.language,
+        targetDistanceM: p.goalKm * 1000,
       });
     } catch (e) {
       setMsg(e instanceof Error ? e.message : 'Could not start tracking.');
@@ -120,7 +127,7 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
     });
     resolve(snap);
     setMsg('Saved.');
-    onClose?.();
+    setNextUp(true);
   }
 
   function discardRun() {
@@ -129,6 +136,11 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
     setMsg('');
     onClose?.();
   }
+
+  if (train) {
+    return <SessionRunner steps={buildSteps({ title: PICK[train], run: false, groups: [train] }, week)} title={PICK[train]} week={week} onClose={() => { setTrain(null); setNextUp(false); onClose?.(); }} />;
+  }
+  if (nextUp) return <NextWorkout week={week} onPick={setTrain} onSkip={() => { setNextUp(false); onClose?.(); }} />;
 
   return (
     <>
@@ -139,6 +151,13 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
           <div className="chips">
             <button className={`chip ${p.mode === 'run' ? 'on' : ''}`} aria-pressed={p.mode === 'run'} onClick={() => setP({ ...p, mode: 'run' })}>Run</button>
             <button className={`chip ${p.mode === 'walk' ? 'on' : ''}`} aria-pressed={p.mode === 'walk'} onClick={() => setP({ ...p, mode: 'walk' })}>Walk</button>
+          </div>
+          <div className="card">
+            <p className="lbl" style={{ marginTop: 0 }}>Distance goal. The coach tells you when you are nearly there and when you are done.</p>
+            <div className="chips">
+              {GOALS_KM.map((k) => <button key={k} className={`chip ${p.goalKm === k ? 'on' : ''}`} aria-pressed={p.goalKm === k} onClick={() => setP({ ...p, goalKm: k })}>{k} km</button>)}
+              <button className={`chip ${p.goalKm === 0 ? 'on' : ''}`} aria-pressed={p.goalKm === 0} onClick={() => setP({ ...p, goalKm: 0 })}>No goal</button>
+            </div>
           </div>
           {p.mode === 'run' && (
             <div className="card">
@@ -183,6 +202,7 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
         return (
           <>
             <p className="big-time">{fmtTime(snap.activeSec)}</p>
+            {p.goalKm > 0 && <div className="bar" aria-label={`${km.toFixed(2)} of ${p.goalKm} km`}><i style={{ width: `${Math.min(100, (km / p.goalKm) * 100)}%` }} /></div>}
             <p className="dim" style={{ textAlign: 'center', marginTop: 6 }}>{snap.paused ? 'Paused' : snap.phaseLabel ? `${snap.phaseLabel} · ${snap.phaseRemaining} s left` : 'Tracking'}</p>
             <div className="card">
               <div className="row"><span>Distance</span><b>{km.toFixed(2)} km</b></div>

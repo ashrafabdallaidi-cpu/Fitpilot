@@ -34,3 +34,20 @@ export function logSet(s: Omit<SetLog, 'date' | 'at'> & { at?: number }): { reco
   save(KEY, [...list, { ...s, date: isoToday(new Date(at)), at }]);
   return { record };
 }
+
+/**
+ * Removes sets (used when a checked exercise is unchecked). Sets that may already be in Supabase are remembered,
+ * so the next sync deletes them there too.
+ */
+export function removeSets(match: (s: SetLog) => boolean): number {
+  const list = allSets();
+  const gone = list.filter(match);
+  if (gone.length === 0) return 0;
+  save(KEY, list.filter((s) => !match(s)));
+  const d = load<{ ids: string[]; dates: string[] }>('deleted', { ids: [], dates: [] });
+  save('deleted', {
+    ids: [...d.ids, ...gone.map((s) => s.uid).filter((x): x is string => !!x)],
+    dates: [...new Set([...d.dates, ...gone.map((s) => s.date)])],
+  });
+  return gone.length;
+}

@@ -126,3 +126,24 @@ svg text { fill: var(--dim); font-size: 10px; font-family: inherit; }
 .xnote { background: rgba(0, 0, 0, 0.4); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; font-size: 13px; margin-bottom: 10px; }
 .xnote p + p { margin-top: 6px; }
 .xnote .safety b { color: var(--red-text); }
+
+/* Sign-in cover: the logo exactly as supplied, on the logo's own black */
+.cover-screen { height: 100%; overflow-y: auto; background: #050505; }
+.cover-screen .screen { overflow: visible; padding-bottom: calc(var(--bottom) + 32px); }
+.cover { display: block; width: min(78vw, 340px); aspect-ratio: 1; margin: 0 auto; }
+
+/* Checkbox on each exercise, and the list of exercises in a workout */
+.tick { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-top: 4px; font-size: 15px; font-weight: 600; color: #fff; }
+.tick input { flex: none; width: 26px; height: 26px; padding: 0; accent-color: var(--red); }
+.xcard.ticked { border-color: var(--red); box-shadow: var(--glow); }
+.xcard .chip { margin-top: 6px; }
+.checklist { list-style: none; margin: 18px 0 0; padding: 0; }
+.checklist li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); color: var(--dim); font-size: 14px; }
+.checklist li.done { color: #fff; }
+.box { display: inline-grid; place-content: center; flex: none; width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--line); font-size: 14px; line-height: 1; color: #fff; }
+.checklist li.done .box { background: var(--red); border-color: var(--red); }
+.cue { min-height: 24px; margin-top: 10px; text-align: center; font-size: 17px; font-weight: 600; color: var(--silver); }
+
+/* Choosing the next workout after a run */
+.pickgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.chip.pick { padding: 18px 10px; border-radius: 18px; font-family: var(--display); font-size: 20px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }

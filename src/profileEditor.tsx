@@ -3,12 +3,13 @@ import { supabase } from './lib/supabase';
 import { useAuth } from './auth';
 import { ACTIVITY, GOALS } from './calories';
 import { addMeasurement } from './measure';
+import { pushProfile } from './account';
 import {
   getProfile, hasProfileData, HEIGHT_RANGE, inRange, parseNum, saveProfile, WEIGHT_RANGE,
   type Activity, type Experience, type Goal, type Profile, type Sex,
 } from './data/profile';
 
-// Everything here is typed in by the user. Nothing is pre-filled and nothing is built into the app.
+// Everything here comes from the user's own account. Nothing is built into the app.
 interface Form {
   name: string; dob: string; sex: Sex | ''; height: string; weight: string; activity: Activity; goal: Goal;
   conditions: string; experience: Experience; runningAbility: string; units: 'metric' | 'imperial';
@@ -68,22 +69,19 @@ export function ProfileEditor({ onSaved }: { onSaved: () => void }) {
     onSaved();
 
     const sb = supabase;
-    if (!sb || !session) return setMsg('Saved on this phone.');
+    if (!sb || !session) return setMsg('Saved.');
     setBusy(true);
-    // Health notes and activity level stay on the phone; only the basic details are backed up
-    const { error } = await sb.from('profiles').update({
-      full_name: f.name.trim(), date_of_birth: f.dob || null, gender: f.sex || null, height_cm: height, weight_kg: weight,
-      experience: f.experience || null, running_ability: f.runningAbility.trim() || null, units: f.units,
-    }).eq('id', session.user.id);
+    // Everything is saved to the account, so it follows you to any phone
+    const err = await pushProfile(sb, session.user.id);
     setBusy(false);
-    if (error) fail(`Saved on this phone, but the backup failed: ${error.message}`);
-    else setMsg('Saved on this phone and backed up.');
+    if (err) fail(`Saved, but the account could not update yet (${err}). FITPILOT will try again.`);
+    else setMsg('Saved to your account.');
   }
 
   return (
     <div className="card">
       <h2 style={{ margin: 0 }}>Your details</h2>
-      <p className="dim" style={{ marginTop: 6 }}>You fill these in. They are not built into the app, and they set your calorie limit and calorie estimates.</p>
+      <p className="dim" style={{ marginTop: 6 }}>These set your calorie limit and calorie estimates. Your age is worked out from your birth date.</p>
       <label className="lbl" htmlFor="pe-name">Name</label>
       <input id="pe-name" value={f.name} onChange={set('name')} autoComplete="name" />
       <label className="lbl" htmlFor="pe-dob">Date of birth</label>
@@ -113,7 +111,7 @@ export function ProfileEditor({ onSaved }: { onSaved: () => void }) {
       </select>
       <label className="lbl" htmlFor="pe-cond">Health conditions, injuries or allergies (optional)</label>
       <textarea id="pe-cond" maxLength={300} value={f.conditions} onChange={set('conditions')} />
-      <p className="dim" style={{ marginTop: 6 }}>Stays on this phone. It is sent to the coach only if you switch that on there.</p>
+      <p className="dim" style={{ marginTop: 6 }}>Saved to your account. It is sent to the coach only if you switch that on there.</p>
       <label className="lbl" htmlFor="pe-exp">Fitness experience</label>
       <select id="pe-exp" value={f.experience} onChange={set('experience')}>
         <option value="">Not set</option><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option>

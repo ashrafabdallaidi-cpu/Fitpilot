@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
 import { exercises, gearLabel, groupLabel, mmss, phaseOf, phases, plan, programmeDay, runIntervals, schedule, type Group } from './data/program';
 import { ageOf, firstName, getProfile, missingFields } from './data/profile';
-import { savedAlarm } from './alarms';
 import { CalorieCard } from './calorieCard';
+import { EMAIL_DOMAIN, useAuth } from './auth';
+import { displayUsername } from './account';
+import { pending, runSync } from './sync';
 import { supabase } from './lib/supabase';
-import { useAuth } from './auth';
 import { ProfileEditor } from './profileEditor';
-import { AlarmCard, DeviceCard } from './alarmCard';
 import { SessionRunner } from './session';
-import { ExerciseRow } from './exerciseRow';
 import { NutritionCard } from './nutritionCard';
 import { ProgressView } from './progressView';
 import { RunTracker } from './runTracker';
@@ -54,7 +53,6 @@ export function HomeScreen() {
   const me = getProfile();
   const first = firstName(me);
   const missing = missingFields(me);
-  const alarm = savedAlarm();
   if (training) return <SessionRunner day={today} week={week} onClose={() => setTraining(false)} />;
   if (running) return <RunTracker week={week} onClose={() => setRunning(false)} />;
   return (
@@ -67,7 +65,6 @@ export function HomeScreen() {
         <div>
           <p className="dim">Today</p>
           <h2 style={{ margin: '2px 0 6px' }}>{today.title}</h2>
-          <p className="dim">{alarm.enabled ? `Wake-up ${alarm.wake} · session ${alarm.session}` : 'Morning alarm is off. You can set one on Profile.'}</p>
         </div>
       </div>
       <div className="card">
@@ -114,23 +111,40 @@ export function ProgressScreen() {
 export function ProfileScreen() {
   const { session, signOut } = useAuth();
   const [, setRev] = useState(0);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
   const me = getProfile();
   const age = ageOf(me);
   const summary = [age !== null ? `${age} years` : '', me.heightCm ? `${me.heightCm} cm` : '', me.weightKg ? `${me.weightKg} kg` : '', me.sex].filter(Boolean).join(' · ');
+
+  // Signing out first uploads what is waiting, so nothing is lost
+  async function leave() {
+    const sb = supabase;
+    if (!sb || !session) return;
+    setBusy(true);
+    setNote('');
+    await runSync(sb, session.user.id);
+    setBusy(false);
+    if (pending() > 0 && !note) {
+      setNote('Some of your data has not uploaded yet. Connect to the internet and tap again to sign out anyway.');
+      return;
+    }
+    await signOut();
+  }
+
   return (
     <>
       <h1>{me.name.trim() || 'Your profile'}</h1>
-      <p className="dim">{summary || 'Fill in your details below. They stay on this phone unless you sign in to back them up.'}</p>
+      <p className="dim">{summary || 'Add your details below.'}</p>
       <div className="card">
-        <p className="dim">{session ? session.user.email : 'Local mode. Data stays on this phone.'}</p>
-        {supabase && <button className="btn" onClick={signOut}>{session ? 'Sign out' : 'Sign in or create account'}</button>}
+        <p className="dim">Signed in as <b>{displayUsername(session?.user.email, EMAIL_DOMAIN)}</b>. Your details and progress are saved to your account.</p>
+        {note && <p className="msg err" role="alert">{note}</p>}
+        <button className="btn" disabled={busy} onClick={leave}>{busy ? 'Uploading' : 'Sign out'}</button>
       </div>
       <ProfileEditor onSaved={() => setRev((r) => r + 1)} />
       <CalorieCard />
       <SyncCard />
       <CoachCard />
-      <AlarmCard />
-      <DeviceCard />
       <h2>Safety</h2>
       <div className="card">
         <p className="dim">Stop and see a clinician if you get neck pain, numbness or tingling. If you’re unsure about any change in your chest or body, a clinician can check it. Don’t assume the cause.</p>

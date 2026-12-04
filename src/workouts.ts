@@ -10,6 +10,8 @@ export interface WorkoutLog {
 
 export const workoutLog = () => load<WorkoutLog[]>('workouts', []);
 
+export const removeWorkouts = (startedAts: number[]) => save('workouts', workoutLog().filter((w) => !startedAts.includes(w.startedAt)));
+
 /** A set the user has saved during a session but that is not counted until they confirm the whole workout. */
 export type PendingSet = Pick<SetLog, 'exerciseId' | 'reps' | 'seconds' | 'weightKg' | 'difficulty' | 'source'> & { at: number };
 export interface PendingWorkout { startedAt: number; title: string; sets: PendingSet[] }

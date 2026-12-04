@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Home, Footprints, Dumbbell, TrendingUp, User } from 'lucide-react';
-import { AuthProvider, AuthScreen, NewPasswordScreen, useAuth } from './auth';
+import { AuthProvider, AuthScreen, ConfigMissing, useAuth } from './auth';
 import { supabase } from './lib/supabase';
-import { savedAlarm, syncAlarms } from './alarms';
+import { FitPilot, isNative } from './native';
 import { useAutoSync } from './syncCard';
 import { HomeScreen, RunScreen, WorkoutsScreen, ProgressScreen, ProfileScreen } from './screens';
 
@@ -17,8 +17,8 @@ const tabs = [
 function Shell() {
   const [active, setActive] = useState<(typeof tabs)[number]['id']>('home');
   const { View } = tabs.find((t) => t.id === active)!;
-  // Re-register alarms on every launch so they survive updates and permission changes
-  useEffect(() => { syncAlarms(savedAlarm()).catch(() => undefined); }, []);
+  // Alarms were removed. This clears any alarm an older version left scheduled on the phone.
+  useEffect(() => { if (isNative) FitPilot.cancelAlarms().catch(() => undefined); }, []);
   useAutoSync();
   // A new tab starts at the top instead of keeping the previous tab's scroll position
   const screenRef = useRef<HTMLElement>(null);
@@ -41,11 +41,12 @@ function Shell() {
 }
 
 function Gate() {
-  const { session, ready, local, recovering } = useAuth();
+  const { session, ready } = useAuth();
+  if (!supabase) return <ConfigMissing />;
   if (!ready) return null;
-  if (recovering) return <NewPasswordScreen />;
-  if (supabase && !session && !local) return <AuthScreen />;
-  return <Shell />;
+  if (!session) return <AuthScreen />;
+  // Keyed by account, so every screen reads that account's data from the start
+  return <Shell key={session.user.id} />;
 }
 
 export default function App() {

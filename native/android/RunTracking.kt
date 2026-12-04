@@ -93,6 +93,8 @@ class RunService : Service(), LocationListener {
     private var lastPhase = -1
     private var lastCountSec = -1
     private var nextKm = 1
+    private var almostSaid = false
+    private var goalDone = false
     private val ticker = object : Runnable {
         override fun run() { tick(); main.postDelayed(this, 1000) }
     }
@@ -127,6 +129,7 @@ class RunService : Service(), LocationListener {
         phases = c.optJSONArray("phases") ?: JSONArray()
         RunState.reset(c.optString("mode", "run"))
         lastAnnounceRt = 0L; lastState = ""; streak = 0; lastCoachSec = 0L; lastPhase = -1; lastCountSec = -1; nextKm = 1
+        almostSaid = false; goalDone = false
         voice = Voice(this, AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
         val n = notification("Starting")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
@@ -191,6 +194,16 @@ class RunService : Service(), LocationListener {
         guide()
         if (!RunState.active) return
         coach(now)
+        // Distance goal: say when the end is near, then finish by itself when it is reached
+        val goal = cfg.optInt("targetDistanceM", 0)
+        if (goal > 0) {
+            val remaining = goal - RunState.distanceM
+            if (remaining <= 0.0) { goalDone = true; stopRun(); return }
+            if (!almostSaid && remaining <= minOf(300.0, maxOf(100.0, goal * 0.1))) {
+                almostSaid = true
+                say("Your ${if (RunState.mode == "walk") "walk" else "run"} is almost over. Start thinking about your next workout.")
+            }
+        }
         if (RunState.distanceM >= nextKm * 1000) {
             say("$nextKm kilometre${if (nextKm > 1) "s" else ""} done.")
             nextKm++
@@ -260,10 +273,12 @@ class RunService : Service(), LocationListener {
         (getSystemService(LOCATION_SERVICE) as LocationManager).removeUpdates(this)
         RunState.active = false
         RunState.finished = true
-        val km = String.format(Locale.US, "%.1f", RunState.distanceM / 1000)
-        val text = if (RunState.mode == "run")
-            "Your running session is complete. You have covered $km kilometres. Start walking back to your training area. Your strength workout is coming up."
-        else "Your walk is complete. You have covered $km kilometres. Well done."
+        val km = kmWords(RunState.distanceM)
+        val text = if (goalDone)
+            "Goal reached. Your ${if (RunState.mode == "walk") "walk" else "run"} is complete. You covered $km. Slow down to a walk, then choose your next workout on the screen."
+        else if (RunState.mode == "run")
+            "Your running session is complete. You have covered $km. Start walking back to your training area. Your strength workout is coming up."
+        else "Your walk is complete. You have covered $km. Well done."
         lastAnnounceRt = SystemClock.elapsedRealtime()
         voice?.say(text, cfg.optDouble("rate", 1.0).toFloat(), cfg.optInt("volume", 100) / 100f,
             cfg.optString("language").ifBlank { null }, done = { main.post { finishService() } })
@@ -280,6 +295,13 @@ class RunService : Service(), LocationListener {
     private fun say(text: String) {
         lastAnnounceRt = SystemClock.elapsedRealtime()
         voice?.say(text, cfg.optDouble("rate", 1.0).toFloat(), cfg.optInt("volume", 100) / 100f, cfg.optString("language").ifBlank { null })
+    }
+
+    /** "2 kilometres" or "2.4 kilometres", written so the voice reads it naturally. */
+    private fun kmWords(meters: Double): String {
+        val km = Math.round(meters / 100.0) / 10.0
+        val text = if (km == Math.floor(km)) km.toInt().toString() else String.format(Locale.US, "%.1f", km)
+        return if (km == 1.0) "1 kilometre" else "$text kilometres"
     }
 
     private fun spoken(s: Int): String {

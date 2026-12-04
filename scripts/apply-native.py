@@ -46,16 +46,27 @@ patch(android / 'app/build.gradle', 'kotlin-android',
       r"\1\napply plugin: 'kotlin-android'",
       'the application plugin line')
 
-# 3. Permissions and the tracking service (alarms were removed, so no alarm permissions or receivers). Only adds what is missing.
+# 3. Permissions, receivers and the tracking service. Only adds what is missing.
 manifest = android / 'app/src/main/AndroidManifest.xml'
 text = manifest.read_text()
 if '<application' not in text or '</application>' not in text:
     die('unexpected AndroidManifest.xml')
-perms = ['POST_NOTIFICATIONS', 'VIBRATE', 'WAKE_LOCK',
+perms = ['POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED', 'VIBRATE', 'WAKE_LOCK',
          'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_LOCATION', 'CAMERA']
 uses = ''.join(f'    <uses-permission android:name="android.permission.{p}" />\n'
                for p in perms if f'android.permission.{p}"' not in text)
 parts = ''
+if '.AlarmReceiver' not in text:
+    parts += '''        <receiver android:name=".AlarmReceiver" android:exported="false" />
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+'''
 if '.RunService' not in text:
     parts += '        <service android:name=".RunService" android:exported="false" android:foregroundServiceType="location" />\n'
 if 'android.hardware.camera' not in text:

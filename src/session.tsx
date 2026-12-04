@@ -1,334 +1,292 @@
 import { useEffect, useRef, useState } from 'react';
-import { exercises, gearLabel, type Day } from './data/program';
-import { howTo } from './data/instructions';
-import { buildSteps, type Step } from './steps';
+import { exercises, gearLabel } from './data/program';
+import { type Step } from './steps';
 import { lastWeight } from './log';
 import { getProfile } from './data/profile';
-import { strengthKcal } from './calories';
 import { clearPending, confirmWorkout, defaultMinutes, pendingWorkout, savePending, summarise, type PendingSet } from './workouts';
-import { registerTicks } from './ticks';
-import { requestSync } from './sync';
-import { restLine, word, workTimeline, type CoachEvent } from './coach';
-import { say, stopSay } from './voice';
+import { beat, delay, hush, say, sayAndWait } from './coach';
+import { REP_MS, holdLine, introLine, numWord, perSide, repLine, repsInSet, restLine } from './coachScript';
+import { syncNow } from './syncNow';
 import { CAMERA_KIND } from './pose';
 import { CameraCounter } from './camera';
 import { ExerciseDiagram } from './diagram';
 
-type Mode = 'ready' | 'work' | 'log' | 'rest' | 'done' | 'saved';
-type Method = 'manual' | 'voice' | 'camera';
+type Mode = 'ready' | 'work' | 'rest' | 'review' | 'saved';
+type Method = 'coach' | 'manual' | 'camera';
 
-interface Props {
-  day?: Day; // today's plan, or
-  steps?: Step[]; // an explicit list of sets (one exercise, or a muscle group picked after a run)
-  title?: string;
-  week: number;
-  onClose: () => void;
-}
+interface Result { kcal: number; minutes: number; sets: number; reps: number; records: string[] }
 
-export function SessionRunner({ day, steps: given, title: givenTitle, week, onClose }: Props) {
-  // A workout left unconfirmed (app closed, phone locked) is offered for review instead of being lost
+/**
+ * A coach-led workout. For each set the coach names the exercise, says how many to do, counts you in
+ * (three, two, one, go), then counts every rep aloud. Rest, the next set and the next exercise follow on their own.
+ * When the last set is done the workout is saved and uploaded: there is nothing to confirm.
+ */
+export function SessionRunner({ title, steps, onClose }: { title: string; steps: Step[]; onClose: () => void }) {
+  // A workout left unsaved (app closed mid-session) is offered back instead of being lost
   const [restored] = useState(() => {
     const p = pendingWorkout();
     return p && p.sets.length > 0 ? p : null;
   });
-  const [steps] = useState<Step[]>(() => given ?? (day ? buildSteps(day, week) : []));
-  const heading = givenTitle ?? day?.title ?? 'Workout';
   const [i, setI] = useState(0);
-  const [mode, setMode] = useState<Mode>(() => (restored ? 'done' : 'ready'));
-  const [method, setMethod] = useState<Method>('voice'); // the coach counts by default
+  const [mode, setMode] = useState<Mode>(() => (restored ? 'review' : 'ready'));
+  const [method, setMethod] = useState<Method>('coach');
   const [reps, setReps] = useState(0);
   const [left, setLeft] = useState(0);
-  const [cue, setCue] = useState('');
+  const [side, setSide] = useState('');
   const [weight, setWeight] = useState('');
-  const [rpe, setRpe] = useState<number | null>(null);
-  // Sets are held here until the workout is finished. Closing the app does not lose them.
-  const [pend, setPend] = useState<PendingSet[]>(() => restored?.sets ?? []);
-  const [minutes, setMinutes] = useState(() => (restored ? String(defaultMinutes(restored.startedAt, restored.sets)) : ''));
-  const [result, setResult] = useState<{ kcal: number; minutes: number; sets: number; reps: number; records: string[] } | null>(null);
+  const [result, setResult] = useState<Result | null>(null);
   const [askDiscard, setAskDiscard] = useState(false);
+
   const startRef = useRef(restored?.startedAt ?? Date.now());
+  const doneSets = useRef<PendingSet[]>(restored?.sets ?? []);
   const repsRef = useRef(0);
-  const leftRef = useRef(0);
-  const secRef = useRef(0);
-  const autoRef = useRef(false); // start the next set by itself after a rest
+  const heldRef = useRef(0);
+  const iRef = useRef(0);
+  const run = useRef(0); // bumped to cancel whatever the coach is in the middle of
+  const methodRef = useRef<Method>('coach');
+  const weightRef = useRef('');
+  methodRef.current = method;
+  weightRef.current = weight;
   const step = steps[i];
 
-  // Keep the screen on during a workout where the WebView supports it
+  const cancel = () => { run.current += 1; hush(); };
+
+  // Keep the screen on, and stop the coach talking if the screen is closed
   useEffect(() => {
     let lock: WakeLockSentinel | null = null;
     navigator.wakeLock?.request('screen').then((l) => { lock = l; }).catch(() => undefined);
-    return () => { lock?.release().catch(() => undefined); };
+    return () => { lock?.release().catch(() => undefined); run.current += 1; hush(); };
   }, []);
-  useEffect(() => () => stopSay(), []);
 
   useEffect(() => {
     if (!step) return;
-    const earlier = [...pend].reverse().find((s) => s.exerciseId === step.ex.id && s.weightKg !== null);
+    const earlier = [...doneSets.current].reverse().find((s) => s.exerciseId === step.ex.id && s.weightKg !== null);
     setWeight(earlier ? String(earlier.weightKg) : lastWeight(step.ex.id));
+    if (methodRef.current === 'camera' && !CAMERA_KIND[step.ex.id]) setMethod('coach');
   }, [i]);
-  useEffect(() => { if (step && method === 'camera' && !CAMERA_KIND[step.ex.id]) setMethod('manual'); }, [i]);
 
-  // The coach runs the set: names the exercise, counts in, counts the reps or the hold, and ends the set by itself
-  useEffect(() => {
-    if (mode !== 'work' || !step) return;
-    if (step.timed === null && method !== 'voice') return;
-    const events: CoachEvent[] = workTimeline(step);
-    let next = 0;
-    const t0 = Date.now();
-    repsRef.current = 0;
-    setReps(0);
-    setCue('');
-    setLeft(step.timed ?? 0);
-    leftRef.current = step.timed ?? 0;
-    const id = window.setInterval(() => {
-      const elapsed = Date.now() - t0;
-      while (next < events.length && events[next].at <= elapsed) {
-        const ev = events[next++];
-        if (ev.say) { say(ev.say); setCue(ev.say); }
-        if (ev.rep !== undefined) { repsRef.current = ev.rep; setReps(ev.rep); }
-        if (ev.left !== undefined) { leftRef.current = ev.left; setLeft(ev.left); }
-        if (ev.end) { window.clearInterval(id); coachFinished(); return; }
-      }
-    }, 150);
-    return () => window.clearInterval(id);
-  }, [mode, i, method]);
-
-  // Rest countdown, spoken at the end. Then the next set starts by itself when the coach is counting.
-  useEffect(() => {
-    if (mode !== 'rest') return;
-    const id = window.setInterval(() => {
-      leftRef.current -= 1;
-      setLeft(leftRef.current);
-      if (leftRef.current > 0 && leftRef.current <= 3) say(word(leftRef.current));
-      if (leftRef.current <= 0) { window.clearInterval(id); nextSet(); }
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [mode, i]);
-
-  useEffect(() => {
-    if (mode === 'ready' && autoRef.current) { autoRef.current = false; start(); }
-  }, [mode, i]);
-
-  function start() {
-    repsRef.current = 0;
-    setReps(0);
-    setCue('');
+  /** One set, from the announcement to the end of the last rep. */
+  async function runSet(index: number) {
+    const me = ++run.current;
+    const st = steps[index];
+    const alive = () => run.current === me;
+    iRef.current = index;
+    setI(index);
+    repsRef.current = 0; heldRef.current = 0;
+    setReps(0); setSide(''); setLeft(st.timed ?? 0);
     setMode('work');
-  }
-  function nextSet() {
-    const nxt = steps[i + 1];
-    autoRef.current = !!nxt && (nxt.timed !== null || method === 'voice');
-    setI((n) => n + 1);
-    setMode('ready');
-  }
-  function startRest() {
-    const nxt = steps[i + 1];
-    leftRef.current = step.ex.rest;
-    setLeft(step.ex.rest);
-    say(restLine(step, nxt));
-    setMode('rest');
-  }
 
-  /** Adds a finished set. The last set of the plan finishes the whole workout. */
-  function commit(entry: PendingSet) {
-    const list = [...pend, entry];
-    setPend(list);
-    savePending({ startedAt: startRef.current, title: heading, sets: list }); // survives the app being closed
-    setRpe(null);
-    if (i >= steps.length - 1) finishWorkout(list);
-    else startRest();
-  }
-  function entryFor(timed: boolean, repCount: number, seconds: number | null, source: PendingSet['source']): PendingSet {
-    const w = Number(weight);
-    return { exerciseId: step.ex.id, reps: timed ? 0 : repCount, seconds: timed ? seconds : null, weightKg: w > 0 ? w : null, difficulty: rpe, source, at: Date.now() };
-  }
+    await sayAndWait(introLine(st), 10000);
+    if (!alive()) return;
+    for (const word of ['Three', 'Two', 'One']) { await beat(word, 1000); if (!alive()) return; }
+    await beat('Go!', 600);
+    if (!alive()) return;
 
-  // The coach reached the end of the set: save it and move on, no screens to confirm
-  function coachFinished() {
-    const timed = step.timed !== null;
-    commit(entryFor(timed, repsRef.current, step.timed, timed ? 'timed' : 'voice'));
-  }
-  // The user pressed Done before the coach finished, or is counting by tapping or with the camera
-  function done() {
-    if (step.timed !== null || method === 'voice') {
-      stopSay();
-      const timed = step.timed !== null;
-      const held = timed ? Math.max(0, step.timed! - Math.max(leftRef.current, 0)) : null;
-      if (timed ? held === 0 : repsRef.current === 0) { // nothing was done yet: skip this set
-        if (i >= steps.length - 1) { if (pend.length > 0) finishWorkout(pend); else onClose(); } else startRest();
-        return;
+    const sides = perSide(st.target) ? 2 : 1;
+    if (st.timed !== null) {
+      // A timed hold: the coach counts the clock down
+      for (let s = 0; s < sides; s++) {
+        if (sides === 2) { setSide(s === 0 ? 'First side' : 'Second side'); if (s === 1) { await beat('Switch sides. Go!', 3000); if (!alive()) return; } }
+        for (let sec = st.timed; sec > 0; sec--) {
+          setLeft(sec);
+          const line = holdLine(sec, st.timed);
+          if (line) say(line);
+          await delay(1000);
+          if (!alive()) return;
+          heldRef.current += 1;
+        }
       }
-      commit(entryFor(timed, repsRef.current, held, timed ? 'timed' : 'voice'));
+      setLeft(0);
+      await sayAndWait('Time. Well done.', 4000);
+      if (alive()) completeSet();
       return;
     }
-    secRef.current = 0;
-    setMode('log');
-  }
-  function saveSet() {
-    commit(entryFor(false, reps, null, method));
+
+    if (methodRef.current !== 'coach') return; // the person counts: wait for their taps and the Done button
+    const total = repsInSet(st);
+    for (let r = 1; r <= total; r++) {
+      if (sides === 2) {
+        if (r === 1) setSide('First side');
+        if (r === st.hi + 1) { setSide('Second side'); await beat('Switch sides.', 2500); if (!alive()) return; }
+      }
+      repsRef.current = r;
+      setReps(r);
+      const n = sides === 2 && r > st.hi ? r - st.hi : r;
+      const t = sides === 2 ? st.hi : total;
+      await beat(repLine(n, t), REP_MS);
+      if (!alive()) return;
+    }
+    completeSet();
   }
 
-  const kg = getProfile().weightKg;
-  const mins = Number(minutes.replace(',', '.'));
-  const minsOk = mins >= 1 && mins <= 300;
-  const sum = summarise(pend);
+  /** Saves the set that just finished and moves on: rest, or the end of the workout. */
+  function completeSet() {
+    cancel();
+    const idx = iRef.current;
+    const st = steps[idx];
+    const timed = st.timed !== null;
+    const w = Number(weightRef.current.replace(',', '.'));
+    const counted = timed ? heldRef.current : repsRef.current;
+    if (counted > 0) {
+      const entry: PendingSet = {
+        exerciseId: st.ex.id, reps: timed ? 0 : repsRef.current, seconds: timed ? heldRef.current : null,
+        weightKg: w > 0 ? w : null, difficulty: null, source: timed ? 'timed' : methodRef.current === 'coach' ? 'voice' : methodRef.current, at: Date.now(),
+      };
+      doneSets.current = [...doneSets.current, entry];
+      savePending({ startedAt: startRef.current, title, sets: doneSets.current }); // survives the app being closed
+    }
+    if (idx >= steps.length - 1) void finishWorkout();
+    else void rest(idx);
+  }
 
-  /** Counts the workout: writes its sets and calories, marks the exercises done in the library, and syncs. */
-  function persist(list: PendingSet[], minutesDone: number) {
-    const { workout, records } = confirmWorkout({ startedAt: startRef.current, title: heading, sets: list }, minutesDone, kg);
+  async function rest(idx: number) {
+    const me = ++run.current;
+    const alive = () => run.current === me;
+    const cur = steps[idx];
+    const nxt = steps[idx + 1];
+    setI(idx + 1);
+    iRef.current = idx + 1;
+    setMode('rest');
+    setLeft(cur.ex.rest);
+    say(restLine(cur, nxt));
+    for (let s = cur.ex.rest; s > 0; s--) {
+      setLeft(s);
+      if (s <= 3 && cur.ex.rest > 8) say(numWord(s));
+      await delay(1000);
+      if (!alive()) return;
+    }
+    void runSet(idx + 1);
+  }
+
+  function skipRest() {
+    cancel();
+    void runSet(iRef.current);
+  }
+
+  /** Counts the workout, uploads it, and tells the person they are done for today. */
+  async function finishWorkout() {
+    cancel();
+    const sets = doneSets.current;
+    if (sets.length === 0) { onClose(); return; }
+    const minutes = defaultMinutes(startRef.current, sets);
+    const { workout, records } = confirmWorkout({ startedAt: startRef.current, title: restored?.title ?? title, sets }, minutes, getProfile().weightKg);
     clearPending();
-    registerTicks(list, startRef.current, new Set(list.map((s) => s.exerciseId)).size === 1);
+    const sum = summarise(sets);
     setResult({
-      kcal: workout.kcal, minutes: workout.minutes, sets: workout.sets, reps: workout.reps,
+      kcal: workout.kcal, minutes: workout.minutes, sets: sum.sets, reps: sum.reps,
       records: records.map((id) => exercises.find((e) => e.id === id)?.name ?? id),
     });
     setMode('saved');
-    requestSync();
+    say('Done for today. Well done.');
+    void syncNow();
   }
-  function finishWorkout(list: PendingSet[]) {
-    persist(list, defaultMinutes(startRef.current, list));
-    say('Done for today. Your workout is saved. Well done.');
-  }
-  function review(list: PendingSet[]) {
-    setMinutes(String(defaultMinutes(startRef.current, list)));
-    setAskDiscard(false);
-    setMode('done');
-  }
-  function saveWorkoutNow() {
-    if (!minsOk || pend.length === 0) return;
-    persist(pend, mins);
-  }
+
   function discard() {
     if (!askDiscard) { setAskDiscard(true); return; }
     clearPending();
     onClose();
   }
 
+  const tap = () => {
+    repsRef.current += 1;
+    setReps(repsRef.current);
+    say(numWord(repsRef.current));
+  };
+
   if (!step) {
-    return (<><h1>Nothing to train today</h1><p className="dim">Today has no strength exercises.</p><button className="btn" onClick={onClose}>Back</button></>);
+    return (<><h1>Nothing to train today</h1><p className="dim">There are no strength exercises in this workout.</p><button className="btn" onClick={onClose}>Back</button></>);
   }
   const timed = step.timed !== null;
-  const h = howTo[step.ex.id];
-  const next = steps[i + 1];
-  const title = mode === 'done' ? 'Check your workout' : mode === 'saved' ? 'Done for today' : mode === 'rest' ? 'Rest' : step.ex.name;
-  const doneCount = mode === 'done' || mode === 'saved' ? steps.length : i + (mode === 'rest' || mode === 'log' ? 1 : 0);
-  const list = [...new Map(steps.map((s, idx) => [s.ex.id, { name: s.ex.name, last: idx }])).values()];
+  const kg = getProfile().weightKg;
+  const heading = mode === 'saved' ? 'Done for today' : mode === 'review' ? 'Unfinished workout' : mode === 'rest' ? 'Rest' : step.ex.name;
+  const progress = mode === 'saved' || mode === 'review' ? 1 : i / steps.length;
+  const loaded = step.ex.gear === 'backpack' || step.ex.gear === 'jug';
+  const total = repsInSet(step);
 
   return (
     <>
-      <h1>{title}</h1>
-      <div className="bar" aria-hidden="true"><i style={{ width: `${(doneCount / steps.length) * 100}%` }} /></div>
+      <h1>{heading}</h1>
+      <div className="bar" aria-hidden="true"><i style={{ width: `${progress * 100}%` }} /></div>
 
       {mode === 'ready' && (
         <>
-          <p className="dim">Set {step.setNo} of {step.total} · {step.target}{step.ex.gear !== 'none' ? ` · ${gearLabel[step.ex.gear]}` : ''}</p>
-          {h && (
-            <div className="card">
-              <ExerciseDiagram id={step.ex.id} />
-              <p>{h[0]}</p>
-              <p className="dim"><b>Avoid:</b> {h[1]}</p>
-              <p className="dim"><b>Safety:</b> {h[2]}</p>
-            </div>
-          )}
+          <p className="dim">{title} · {steps.length} sets · Set {step.setNo} of {step.total} · {step.target}{step.ex.gear !== 'none' ? ` · ${gearLabel[step.ex.gear]}` : ''}</p>
+          <div className="card"><ExerciseDiagram id={step.ex.id} /></div>
           {!timed && (
             <>
-              <p className="lbl">Counting</p>
+              <p className="lbl">Who counts the reps</p>
               <div className="chips">
-                <button className={`chip ${method === 'voice' ? 'on' : ''}`} aria-pressed={method === 'voice'} onClick={() => setMethod('voice')}>Coach counts</button>
-                <button className={`chip ${method === 'manual' ? 'on' : ''}`} aria-pressed={method === 'manual'} onClick={() => setMethod('manual')}>Tap to count</button>
+                <button className={`chip ${method === 'coach' ? 'on' : ''}`} aria-pressed={method === 'coach'} onClick={() => setMethod('coach')}>Coach counts</button>
+                <button className={`chip ${method === 'manual' ? 'on' : ''}`} aria-pressed={method === 'manual'} onClick={() => setMethod('manual')}>I tap each rep</button>
                 <button className={`chip ${method === 'camera' ? 'on' : ''}`} disabled={!CAMERA_KIND[step.ex.id]} aria-pressed={method === 'camera'} onClick={() => setMethod('camera')}>Camera</button>
               </div>
             </>
           )}
-          {(step.ex.gear === 'backpack' || step.ex.gear === 'jug') && (
+          {loaded && (
             <>
-              <label className="lbl" htmlFor="s-w">Weight used (kg, optional)</label>
+              <label className="lbl" htmlFor="s-w">Weight you are using (kg, optional)</label>
               <input id="s-w" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
             </>
           )}
-          <button className="btn" onClick={start}>{timed ? `Start ${step.timed} s hold` : 'Start set'}</button>
-          {list.length > 1 && (
-            <ul className="checklist" aria-label="Exercises in this workout">
-              {list.map((x) => (
-                <li key={x.name} className={x.last < i ? 'done' : ''}><span className="box" aria-hidden="true">{x.last < i ? '✓' : ''}</span>{x.name}</li>
-              ))}
-            </ul>
-          )}
+          <button className="btn" onClick={() => void runSet(0)}>Start with the coach</button>
         </>
       )}
 
       {mode === 'work' && (
         <>
+          <p className="dim" style={{ textAlign: 'center' }}>Set {step.setNo} of {step.total}{side ? ` · ${side}` : ''}</p>
           {timed && <p className="big-time">{left}</p>}
           {!timed && method === 'manual' && (
-            <button className="big" onClick={() => { repsRef.current += 1; setReps(repsRef.current); }}>{reps}<small>Tap for each rep you complete</small></button>
+            <button className="big" onClick={tap}>{reps}<small>Tap for each rep you complete</small></button>
           )}
-          {!timed && method === 'voice' && <p className="big-time">{reps}</p>}
           {!timed && method === 'camera' && CAMERA_KIND[step.ex.id] && (
             <>
               <p className="big-time">{reps}</p>
-              <CameraCounter kind={CAMERA_KIND[step.ex.id]} onRep={() => { repsRef.current += 1; setReps(repsRef.current); say(word(repsRef.current)); }} />
+              <CameraCounter kind={CAMERA_KIND[step.ex.id]} onRep={tap} />
             </>
           )}
-          {(timed || method === 'voice') && <p className="cue" aria-live="polite">{cue || 'Get ready'}</p>}
-          <button className="btn" onClick={done}>{timed || method === 'voice' ? 'Stop this set' : 'Done'}</button>
+          {!timed && method === 'coach' && (
+            <>
+              <p className="big-time">{reps}</p>
+              <p className="dim" style={{ textAlign: 'center', marginTop: 8 }}>of {total}. The coach is counting.</p>
+            </>
+          )}
+          <button className="btn" onClick={completeSet}>Done</button>
           {!timed && method === 'manual' && (
             <button className="link" onClick={() => { repsRef.current = Math.max(0, repsRef.current - 1); setReps(repsRef.current); }}>Undo last rep</button>
           )}
+          <button className="link" onClick={() => { cancel(); void runSet(iRef.current); }}>Restart this set</button>
         </>
-      )}
-
-      {mode === 'log' && (
-        <div className="card">
-          <p className="dim">Confirm what you did.</p>
-          <label className="lbl" htmlFor="s-reps">Reps completed</label>
-          <input id="s-reps" inputMode="numeric" value={reps} onChange={(e) => setReps(Number(e.target.value.replace(/\D/g, '')) || 0)} />
-          {(step.ex.gear === 'backpack' || step.ex.gear === 'jug') && (
-            <>
-              <label className="lbl" htmlFor="s-w2">Weight used (kg, optional)</label>
-              <input id="s-w2" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
-            </>
-          )}
-          <p className="lbl">How hard was it? 1 is easy, 10 is maximum.</p>
-          <div className="chips">
-            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
-              <button key={n} className={`chip ${rpe === n ? 'on' : ''}`} aria-pressed={rpe === n} onClick={() => setRpe(n)}>{n}</button>
-            ))}
-          </div>
-          <button className="btn" onClick={saveSet}>Save set and continue</button>
-        </div>
       )}
 
       {mode === 'rest' && (
         <>
           <p className="big-time">{left}</p>
-          <p className="dim" style={{ textAlign: 'center', marginTop: 8 }}>Next: {next.ex.name}, set {next.setNo} of {next.total}</p>
-          <button className="btn" onClick={nextSet}>Skip rest</button>
+          <p className="dim" style={{ textAlign: 'center', marginTop: 8 }}>Next: {step.ex.name}, set {step.setNo} of {step.total}</p>
+          <div className="card"><ExerciseDiagram id={step.ex.id} /></div>
+          {loaded && (
+            <>
+              <label className="lbl" htmlFor="r-w">Weight you are using (kg, optional)</label>
+              <input id="r-w" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
+            </>
+          )}
+          <button className="btn" onClick={skipRest}>Skip rest</button>
         </>
       )}
 
-      {mode === 'done' && (
+      {mode === 'review' && restored && (
         <div className="card">
-          {restored && <p className="dim">This is an unfinished workout from {new Date(restored.startedAt).toLocaleString()}.</p>}
-          <p className="dim">Nothing from this workout is counted until you confirm it.</p>
-          <div className="row"><span>Sets</span><b>{sum.sets}</b></div>
-          <div className="row"><span>Reps counted</span><b>{sum.reps}</b></div>
-          {sum.holdSeconds > 0 && <div className="row"><span>Hold time</span><b>{sum.holdSeconds} s</b></div>}
-          <div className="row"><span>Average difficulty</span><b>{sum.avgRpe ?? 'Not rated'}</b></div>
-          <label className="lbl" htmlFor="w-min">Workout time in minutes. Change it if it looks wrong.</label>
-          <input id="w-min" inputMode="decimal" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
-          <div className="row"><span>Calories burnt (estimate)</span><b>{kg === null ? 'Add your weight on Profile' : minsOk ? strengthKcal(kg, mins, sum.avgRpe) : '—'}</b></div>
-          {!minsOk && <p className="msg err" role="alert">Enter a time between 1 and 300 minutes.</p>}
-          <button className="btn" disabled={!minsOk || pend.length === 0} onClick={saveWorkoutNow}>Confirm and save workout</button>
-          <button className="link" onClick={discard}>{askDiscard ? 'Tap again to discard. Nothing will be counted.' : 'Discard this workout'}</button>
+          <p className="dim">You have an unfinished workout from {new Date(restored.startedAt).toLocaleString()}: {restored.sets.length} sets.</p>
+          <button className="btn" onClick={() => void finishWorkout()}>Save it</button>
+          <button className="link" onClick={discard}>{askDiscard ? 'Tap again to discard. Nothing will be counted.' : 'Discard it'}</button>
         </div>
       )}
 
       {mode === 'saved' && result && (
         <>
           <div className="card">
-            <p className="dim">Saved to your account. It uploads by itself when you are online.</p>
-            <div className="row"><span>Sets saved</span><b>{result.sets}</b></div>
+            <p className="dim">Saved and uploaded to your account.</p>
+            <div className="row"><span>Sets</span><b>{result.sets}</b></div>
             <div className="row"><span>Reps counted</span><b>{result.reps}</b></div>
             <div className="row"><span>Workout time</span><b>{result.minutes} min</b></div>
             <div className="row"><span>Calories burnt (estimate)</span><b>{kg === null ? '—' : result.kcal}</b></div>
@@ -338,8 +296,10 @@ export function SessionRunner({ day, steps: given, title: givenTitle, week, onCl
         </>
       )}
 
-      {mode !== 'done' && mode !== 'saved' && (
-        <button className="link" onClick={() => { stopSay(); if (pend.length > 0) review(pend); else onClose(); }}>End session</button>
+      {mode !== 'review' && mode !== 'saved' && (
+        <button className="link" onClick={() => { cancel(); if (doneSets.current.length > 0) void finishWorkout(); else onClose(); }}>
+          {doneSets.current.length > 0 ? 'Finish for today' : 'Cancel'}
+        </button>
       )}
     </>
   );

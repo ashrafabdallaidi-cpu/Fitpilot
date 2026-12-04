@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Home, Footprints, Dumbbell, TrendingUp, User } from 'lucide-react';
-import { AuthProvider, AuthScreen, ConfigMissing, useAuth } from './auth';
+import { AuthProvider, AuthScreen, NewPasswordScreen, useAuth } from './auth';
+import { Brand } from './brand';
 import { supabase } from './lib/supabase';
 import { FitPilot, isNative } from './native';
 import { useAutoSync } from './syncCard';
@@ -17,7 +18,7 @@ const tabs = [
 function Shell() {
   const [active, setActive] = useState<(typeof tabs)[number]['id']>('home');
   const { View } = tabs.find((t) => t.id === active)!;
-  // Alarms were removed. This clears any alarm an older version left scheduled on the phone.
+  // The morning alarm has been removed. Cancel any that an earlier version left scheduled, so none ring.
   useEffect(() => { if (isNative) FitPilot.cancelAlarms().catch(() => undefined); }, []);
   useAutoSync();
   // A new tab starts at the top instead of keeping the previous tab's scroll position
@@ -41,12 +42,22 @@ function Shell() {
 }
 
 function Gate() {
-  const { session, ready } = useAuth();
-  if (!supabase) return <ConfigMissing />;
-  if (!ready) return null;
+  const { session, ready, recovering } = useAuth();
+  if (!ready) return <main className="screen"><Brand /><p className="dim">Loading</p></main>;
+  if (recovering) return <NewPasswordScreen />;
+  if (!supabase) {
+    return (
+      <main className="screen">
+        <Brand />
+        <div className="card">
+          <h2 style={{ margin: 0 }}>Not connected</h2>
+          <p className="dim" style={{ marginTop: 8 }}>This build has no Supabase connection, so there is nowhere to save accounts. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY and build again.</p>
+        </div>
+      </main>
+    );
+  }
   if (!session) return <AuthScreen />;
-  // Keyed by account, so every screen reads that account's data from the start
-  return <Shell key={session.user.id} />;
+  return <Shell />;
 }
 
 export default function App() {

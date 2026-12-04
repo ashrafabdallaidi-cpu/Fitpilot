@@ -16,12 +16,10 @@ export function useAutoSync() {
     go();
     const id = window.setInterval(go, 5 * 60_000);
     window.addEventListener('online', go);
-    window.addEventListener('fp-sync-now', go);
     document.addEventListener('visibilitychange', visible);
     return () => {
       window.clearInterval(id);
       window.removeEventListener('online', go);
-      window.removeEventListener('fp-sync-now', go);
       document.removeEventListener('visibilitychange', visible);
     };
   }, [uid]);

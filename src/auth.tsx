@@ -1,21 +1,26 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './lib/supabase';
-import cover from './cover.jpg';
-import { adoptLegacyData, setStoreScope } from './store';
-import { cleanUsername, hydrateFromUser, loginEmail, pushProfile, validUsername } from './account';
+import { App as CapApp } from '@capacitor/app';
+import { Brand } from './brand';
+import { clearAll, load, save } from './store';
+import { DEFAULT_LOGIN_DOMAIN, MIN_PASSWORD, loginEmail } from './lib/login';
 import { ACTIVITY, GOALS } from './calories';
-import { emptyProfile, HEIGHT_RANGE, inRange, parseNum, WEIGHT_RANGE, ageOn, type Activity, type Goal, type Profile, type Sex } from './data/profile';
-import { isoToday } from './log';
+import { HEIGHT_RANGE, WEIGHT_RANGE, inRange, parseNum, type Activity, type Experience, type Goal, type Profile, type Sex } from './data/profile';
+import { metaOf, pullProfile } from './data/profileCloud';
+import { DobPicker, validDob } from './dobPicker';
 
-// Accounts are a username and a password. The username becomes an address on this domain, which is never emailed.
-// Set VITE_USERNAME_EMAIL_DOMAIN to a domain you own if you want a different one.
-export const EMAIL_DOMAIN = (import.meta.env.VITE_USERNAME_EMAIL_DOMAIN as string | undefined) || 'fitpilot-accounts.com';
+// The web dashboard returns to its own address; the Android app returns through its custom link
+const RESET_REDIRECT = import.meta.env.VITE_TARGET === 'web' ? window.location.origin : 'com.ashraf.fitpilot://auth';
+// Usernames are turned into addresses on this domain. Set VITE_LOGIN_DOMAIN to use your own.
+export const LOGIN_DOMAIN = ((import.meta.env.VITE_LOGIN_DOMAIN as string | undefined) ?? '').trim() || DEFAULT_LOGIN_DOMAIN;
 
 interface AuthState {
   session: Session | null;
   ready: boolean;
   signOut: () => Promise<void>;
+  recovering: boolean;
+  endRecovery: () => void;
 }
 const Ctx = createContext<AuthState | null>(null);
 
@@ -25,165 +30,281 @@ export function useAuth(): AuthState {
   return c;
 }
 
+// Set just before an account is created, so the new account never inherits what an earlier person left on this phone
+let creatingAccount = false;
+
+/** Makes sure the data on this phone belongs to whoever just signed in. */
+function adoptPhone(uid: string) {
+  const owner = load<string | null>('owner', null);
+  if (creatingAccount || (owner && owner !== uid)) clearAll();
+  creatingAccount = false;
+  save('owner', uid);
+}
+
+const within = <T,>(p: Promise<T>, ms: number): Promise<T | undefined> =>
+  Promise.race([p, new Promise<undefined>((resolve) => { setTimeout(() => resolve(undefined), ms); })]);
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
-  const [ready, setReady] = useState(!supabase);
+  const [booted, setBooted] = useState(!supabase);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [recovering, setRecovering] = useState(false);
+  const uid = session?.user.id ?? null;
 
   useEffect(() => {
     const sb = supabase;
     if (!sb) return;
-    // The storage scope must be set before anything renders for this account
-    const apply = (s: Session | null) => {
-      if (s) {
-        setStoreScope(s.user.id);
-        adoptLegacyData(s.user.id);
-        hydrateFromUser(s.user);
-      } else {
-        setStoreScope(null);
-      }
+    sb.auth.getSession().then(({ data }) => setSession(data.session)).catch(() => undefined).finally(() => setBooted(true));
+    const { data } = sb.auth.onAuthStateChange((event, s) => {
       setSession(s);
-    };
-    sb.auth.getSession().then(({ data }) => apply(data.session)).catch(() => undefined).finally(() => setReady(true));
-    const { data } = sb.auth.onAuthStateChange((_event, s) => apply(s));
+      if (event === 'PASSWORD_RECOVERY') setRecovering(true);
+    });
     return () => data.subscription.unsubscribe();
   }, []);
 
+  // Once per sign-in: claim this phone, then load the person's details from Supabase
+  useEffect(() => {
+    const sb = supabase;
+    if (!sb || !session) { setLoadedFor(null); return; }
+    const user = session.user;
+    let live = true;
+    adoptPhone(user.id);
+    within(pullProfile(sb, user).catch(() => undefined), 8000).then(() => {
+      if (!live) return;
+      setLoadedFor(user.id);
+      window.dispatchEvent(new Event('fp-profile'));
+    });
+    return () => { live = false; };
+  }, [uid]);
+
+  // The password-reset email opens the app through com.ashraf.fitpilot://auth with tokens in the link
+  useEffect(() => {
+    const sb = supabase;
+    if (!sb) return;
+    const handle = async (url: string) => {
+      const params = new URLSearchParams(url.includes('#') ? url.split('#')[1] : (url.split('?')[1] ?? ''));
+      const accessToken = params.get('access_token');
+      const refreshToken = params.get('refresh_token');
+      if (params.get('type') !== 'recovery' || !accessToken || !refreshToken) return;
+      const { error } = await sb.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+      if (!error) setRecovering(true);
+    };
+    let remove: (() => void) | undefined;
+    CapApp.addListener('appUrlOpen', (e) => { void handle(e.url); }).then((h) => { remove = () => { void h.remove(); }; }).catch(() => undefined);
+    CapApp.getLaunchUrl().then((r) => { if (r?.url) void handle(r.url); }).catch(() => undefined);
+    return () => remove?.();
+  }, []);
+
+  // The data stays on the phone after signing out, so signing back in is instant. It is cleared when a different person signs in.
   const signOut = async () => {
     if (supabase) await supabase.auth.signOut();
   };
 
-  return <Ctx.Provider value={{ session, ready, signOut }}>{children}</Ctx.Provider>;
+  const ready = booted && (!session || loadedFor === session.user.id);
+  return <Ctx.Provider value={{ session, ready, signOut, recovering, endRecovery: () => setRecovering(false) }}>{children}</Ctx.Provider>;
 }
 
-function friendly(e: unknown): string {
-  const m = e instanceof Error ? e.message : '';
-  if (/already registered|already been registered/i.test(m)) return 'That username is already taken. Choose another one.';
-  if (/invalid login credentials/i.test(m)) return 'Wrong username or password.';
-  if (/not confirmed/i.test(m)) return 'This account is waiting for email confirmation. In Supabase, open Authentication, Providers, Email and turn off Confirm email.';
-  if (/email.*invalid|invalid.*email/i.test(m)) return 'Supabase rejected the address FITPILOT builds from the username. Set VITE_USERNAME_EMAIL_DOMAIN to a domain you own and rebuild.';
-  if (/failed to fetch|network/i.test(m)) return 'No connection. Check your internet and try again.';
-  return m || 'Something went wrong. Try again.';
-}
+type Mode = 'signin' | 'signup' | 'reset';
 
-const SEX_OPTIONS: [Sex, string][] = [['male', 'Male'], ['female', 'Female'], ['other', 'Other']];
+interface Details {
+  name: string; dob: string; sex: Sex | ''; height: string; weight: string; goal: Goal; activity: Activity;
+  experience: Experience; runningAbility: string; conditions: string;
+}
+const blank: Details = { name: '', dob: '', sex: '', height: '', weight: '', goal: 'maintain', activity: 'light', experience: '', runningAbility: '', conditions: '' };
 
 export function AuthScreen() {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
-  const [f, setF] = useState({ username: '', password: '', name: '', dob: '', sex: '' as Sex | '', height: '', weight: '', activity: 'light' as Activity, goal: 'maintain' as Goal });
+  const [mode, setMode] = useState<Mode>('signin');
+  const [step, setStep] = useState<1 | 2>(1);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [again, setAgain] = useState('');
+  const [d, setD] = useState<Details>(blank);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const today = isoToday();
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const fail = (text: string) => { setMsg({ ok: false, text }); return false; };
+  const setDetail = (k: keyof Details) => (e: { target: { value: string } }) => setD({ ...d, [k]: e.target.value });
+  const go = (m: Mode) => { setMode(m); setStep(1); setMsg(null); };
+
+  const friendly = (e: unknown, madeUp: boolean): string => {
+    const text = e instanceof Error ? e.message : '';
+    if (/invalid login|invalid credentials/i.test(text)) return madeUp ? 'Wrong username or password.' : 'Wrong email or password.';
+    if (/already registered|already exists/i.test(text)) return 'That username is taken. Choose another one.';
+    if (/not confirmed/i.test(text)) return 'This account has to be confirmed first. Switch off “Confirm email” in Supabase, then try again.';
+    if (madeUp && /email/i.test(text) && /invalid|valid/i.test(text)) return 'Supabase did not accept a username-based sign-up. Sign up with an email address instead, or see the README (“Username sign-in”).';
+    if (/rate limit|too many/i.test(text)) return 'Too many tries. Wait a minute and try again.';
+    if (/fetch|network/i.test(text)) return 'No connection. Check your internet and try again.';
+    return text || 'Something went wrong. Check your connection and try again.';
+  };
+
+  function nextStep() {
+    setMsg(null);
+    if (!loginEmail(username, LOGIN_DOMAIN)) {
+      return fail(username.includes('@') ? 'That email address does not look right.' : 'Username: 3 to 30 letters or numbers. You can also use . _ and -.');
+    }
+    if (password.length < MIN_PASSWORD) return fail(`Password must be at least ${MIN_PASSWORD} characters.`);
+    if (password !== again) return fail('The two passwords are not the same.');
+    setStep(2);
+  }
 
   async function submit() {
     const sb = supabase;
     if (!sb) return;
-    setMsg('');
-    const username = cleanUsername(f.username);
-    if (mode === 'signin') {
-      if (!username || !f.password) return setMsg('Enter your username and password.');
-    } else {
-      const height = parseNum(f.height), weight = parseNum(f.weight);
-      const age = /^\d{4}-\d{2}-\d{2}$/.test(f.dob) && f.dob <= today ? ageOn(f.dob) : NaN;
-      if (!validUsername(username)) return setMsg('Username: 3 to 20 letters, numbers, dots, dashes or underscores.');
-      if (f.password.length < 8) return setMsg('Password must be at least 8 characters.');
-      if (!f.name.trim()) return setMsg('Enter your name.');
-      if (!(age >= 5 && age <= 100)) return setMsg('Enter your date of birth.');
-      if (!f.sex) return setMsg('Choose male, female or other.');
-      if (!inRange(height, HEIGHT_RANGE)) return setMsg(`Height must be between ${HEIGHT_RANGE[0]} and ${HEIGHT_RANGE[1]} cm.`);
-      if (!inRange(weight, WEIGHT_RANGE)) return setMsg(`Weight must be between ${WEIGHT_RANGE[0]} and ${WEIGHT_RANGE[1]} kg.`);
+    setMsg(null);
+    const email = loginEmail(username, LOGIN_DOMAIN);
+    if (!email) return fail('Enter your username and password.');
+    const madeUp = !username.includes('@');
+    if (mode === 'signin' && !password) return fail('Enter your password.');
+
+    let profile: Profile | null = null;
+    if (mode === 'signup') {
+      const height = parseNum(d.height), weight = parseNum(d.weight);
+      if (!d.name.trim()) return fail('Enter your name.');
+      if (!validDob(d.dob)) return fail('Choose the day, month and year you were born.');
+      if (!d.sex) return fail('Choose your sex. It is used in the calorie formula.');
+      if (!inRange(height, HEIGHT_RANGE)) return fail(`Height must be between ${HEIGHT_RANGE[0]} and ${HEIGHT_RANGE[1]} cm.`);
+      if (!inRange(weight, WEIGHT_RANGE)) return fail(`Weight must be between ${WEIGHT_RANGE[0]} and ${WEIGHT_RANGE[1]} kg.`);
+      profile = {
+        name: d.name.trim(), dob: d.dob, sex: d.sex, heightCm: height, weightKg: weight, activity: d.activity, goal: d.goal,
+        conditions: d.conditions.trim(), experience: d.experience, runningAbility: d.runningAbility.trim(), units: 'metric',
+      };
     }
+
     setBusy(true);
     try {
-      const email = loginEmail(username, EMAIL_DOMAIN);
       if (mode === 'signin') {
-        const { error } = await sb.auth.signInWithPassword({ email, password: f.password });
+        const { error } = await sb.auth.signInWithPassword({ email, password });
         if (error) throw error;
-      } else {
-        // Every detail goes into the account itself, so it follows the person to any phone
-        const profile: Profile = {
-          ...emptyProfile, name: f.name.trim(), dob: f.dob, sex: f.sex, heightCm: parseNum(f.height), weightKg: parseNum(f.weight),
-          activity: f.activity, goal: f.goal,
-        };
-        const { data, error } = await sb.auth.signUp({
-          email, password: f.password, options: { data: { full_name: profile.name, fp_profile: { ...profile, programStart: today } } },
-        });
+      } else if (mode === 'signup' && profile) {
+        creatingAccount = true;
+        // Every detail goes on the account itself, so nothing is lost even if the account has to be confirmed first
+        const { data, error } = await sb.auth.signUp({ email, password, options: { data: { ...metaOf(profile), username: username.trim().toLowerCase() } } });
         if (error) throw error;
-        if (!data.session || !data.user) {
-          setMsg('Account created, but Supabase wants email confirmation first. In Supabase, open Authentication, Providers, Email and turn off Confirm email, then sign in.');
-        } else {
-          setStoreScope(data.user.id);
-          hydrateFromUser(data.user);
-          void pushProfile(sb, data.user.id, { account: false });
+        if (!data.session) {
+          creatingAccount = false;
+          setMsg({ ok: true, text: 'Account created. Confirm it from the email we sent, then sign in.' });
         }
+      } else {
+        if (!username.includes('@')) return fail('Password reset works by email, so enter the email address you signed up with.');
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: RESET_REDIRECT });
+        if (error) throw error;
+        setMsg({ ok: true, text: 'If that email has an account, a reset link is on its way.' });
       }
     } catch (e) {
-      setMsg(friendly(e));
+      creatingAccount = false;
+      setMsg({ ok: false, text: friendly(e, madeUp) });
     } finally {
       setBusy(false);
     }
   }
 
-  const signup = mode === 'signup';
+  const title = mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Reset password';
+  const identifierLabel = mode === 'reset' ? 'Email' : 'Username';
   return (
-    <div className="cover-screen">
-      <main className="screen">
-        <img className="cover" src={cover} alt="FITPILOT" />
-        <p className="dim" style={{ textAlign: 'center' }}>Your personal fitness coach</p>
-        <div className="card">
-          <h2>{signup ? 'Create your account' : 'Sign in'}</h2>
-          <label className="lbl" htmlFor="u">Username</label>
-          <input id="u" autoCapitalize="none" autoCorrect="off" autoComplete="username" value={f.username} onChange={set('username')} />
-          <label className="lbl" htmlFor="pw">Password</label>
-          <input id="pw" type="password" autoComplete={signup ? 'new-password' : 'current-password'} value={f.password} onChange={set('password')} />
-          {signup && (
-            <>
-              <h2 style={{ marginTop: 22 }}>About you</h2>
-              <p className="dim">FITPILOT uses these to set your calorie limit and estimate calories burnt. Your age is worked out from your birth date, so it updates by itself.</p>
-              <label className="lbl" htmlFor="n">Your name</label>
-              <input id="n" autoComplete="name" value={f.name} onChange={set('name')} />
-              <label className="lbl" htmlFor="d">Date of birth</label>
-              <input id="d" type="date" max={today} value={f.dob} onChange={set('dob')} />
-              <label className="lbl" htmlFor="s">Sex (used for the calorie formula)</label>
-              <select id="s" value={f.sex} onChange={set('sex')}>
-                <option value="">Choose</option>
-                {SEX_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
-              <div className="grid2">
-                <div><label className="lbl" htmlFor="h">Height (cm)</label><input id="h" inputMode="decimal" value={f.height} onChange={set('height')} /></div>
-                <div><label className="lbl" htmlFor="w">Weight (kg)</label><input id="w" inputMode="decimal" value={f.weight} onChange={set('weight')} /></div>
+    <main className="screen">
+      <Brand />
+      <p className="dim">Your personal fitness coach</p>
+      <div className="card">
+        <h2 style={{ margin: 0 }}>{title}{mode === 'signup' ? ` · step ${step} of 2` : ''}</h2>
+
+        {(mode !== 'signup' || step === 1) && (
+          <>
+            <label className="lbl" htmlFor="username">{identifierLabel}</label>
+            <input id="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} />
+            {mode !== 'reset' && (
+              <>
+                <label className="lbl" htmlFor="pw">Password</label>
+                <input id="pw" type="password" autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} value={password} onChange={(e) => setPassword(e.target.value)} />
+              </>
+            )}
+            {mode === 'signup' && (
+              <>
+                <label className="lbl" htmlFor="pw2">Repeat password</label>
+                <input id="pw2" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
+                <p className="dim" style={{ marginTop: 8 }}>There is no email to recover a username account, so keep your password safe.</p>
+              </>
+            )}
+          </>
+        )}
+
+        {mode === 'signup' && step === 2 && (
+          <>
+            <p className="dim" style={{ marginTop: 8 }}>Tell FITPILOT about yourself once. It uses this to work out your calorie limit and the calories you burn, and keeps it in your account.</p>
+            <label className="lbl" htmlFor="su-name">Your name</label>
+            <input id="su-name" autoComplete="name" value={d.name} onChange={setDetail('name')} />
+            <p className="lbl">Date of birth</p>
+            <DobPicker value={d.dob} onChange={(iso) => setD({ ...d, dob: iso })} />
+            <label className="lbl" htmlFor="su-sex">Sex (used for the calorie formula)</label>
+            <select id="su-sex" value={d.sex} onChange={setDetail('sex')}>
+              <option value="">Choose</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option>
+            </select>
+            <div className="grid2">
+              <div>
+                <label className="lbl" htmlFor="su-h">Height (cm)</label>
+                <input id="su-h" inputMode="decimal" value={d.height} onChange={setDetail('height')} />
               </div>
-              <label className="lbl" htmlFor="g">Goal</label>
-              <select id="g" value={f.goal} onChange={set('goal')}>
-                {(Object.keys(GOALS) as Goal[]).map((g) => <option key={g} value={g}>{GOALS[g]}</option>)}
-              </select>
-              <label className="lbl" htmlFor="a">How active are you in a normal week?</label>
-              <select id="a" value={f.activity} onChange={set('activity')}>
-                {(Object.keys(ACTIVITY) as Activity[]).map((a) => <option key={a} value={a}>{ACTIVITY[a].label}</option>)}
-              </select>
-            </>
-          )}
-          {msg && <p className="msg err" role="alert">{msg}</p>}
-          <button className="btn" disabled={busy} onClick={submit}>{busy ? 'Please wait' : signup ? 'Create account' : 'Sign in'}</button>
-        </div>
-        <button className="link" onClick={() => { setMode(signup ? 'signin' : 'signup'); setMsg(''); }}>
-          {signup ? 'I already have an account' : 'Create an account'}
-        </button>
-      </main>
-    </div>
+              <div>
+                <label className="lbl" htmlFor="su-w">Weight (kg)</label>
+                <input id="su-w" inputMode="decimal" value={d.weight} onChange={setDetail('weight')} />
+              </div>
+            </div>
+            <label className="lbl" htmlFor="su-goal">Goal</label>
+            <select id="su-goal" value={d.goal} onChange={setDetail('goal')}>
+              {(Object.keys(GOALS) as Goal[]).map((g) => <option key={g} value={g}>{GOALS[g]}</option>)}
+            </select>
+            <label className="lbl" htmlFor="su-act">How active are you in a normal week?</label>
+            <select id="su-act" value={d.activity} onChange={setDetail('activity')}>
+              {(Object.keys(ACTIVITY) as Activity[]).map((a) => <option key={a} value={a}>{ACTIVITY[a].label}</option>)}
+            </select>
+            <label className="lbl" htmlFor="su-exp">Fitness experience</label>
+            <select id="su-exp" value={d.experience} onChange={setDetail('experience')}>
+              <option value="">Not sure</option><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option>
+            </select>
+            <label className="lbl" htmlFor="su-run">Running ability (optional)</label>
+            <input id="su-run" placeholder="e.g. can jog 2 minutes without stopping" value={d.runningAbility} onChange={setDetail('runningAbility')} />
+            <label className="lbl" htmlFor="su-cond">Health conditions, injuries or allergies (optional)</label>
+            <textarea id="su-cond" maxLength={300} value={d.conditions} onChange={setDetail('conditions')} />
+          </>
+        )}
+
+        {msg && <p className={`msg ${msg.ok ? 'ok' : 'err'}`} role="status">{msg.text}</p>}
+        {mode === 'signup' && step === 1
+          ? <button className="btn" onClick={nextStep}>Next</button>
+          : <button className="btn" disabled={busy} onClick={submit}>{busy ? 'Please wait' : mode === 'reset' ? 'Send reset link' : title}</button>}
+        {mode === 'signup' && step === 2 && <button className="link" onClick={() => setStep(1)}>Back</button>}
+      </div>
+      {mode !== 'signin' && <button className="link" onClick={() => go('signin')}>I already have an account</button>}
+      {mode === 'signin' && <button className="link" onClick={() => go('signup')}>Create an account</button>}
+      {mode === 'signin' && <button className="link" onClick={() => go('reset')}>Forgot password (email accounts only)</button>}
+    </main>
   );
 }
 
-/** Shown when the build has no Supabase values, instead of quietly storing data on the phone. */
-export function ConfigMissing() {
+export function NewPasswordScreen() {
+  const { endRecovery } = useAuth();
+  const [pw, setPw] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  async function submit() {
+    const sb = supabase;
+    if (!sb) return;
+    if (pw.length < MIN_PASSWORD) return setMsg(`Password must be at least ${MIN_PASSWORD} characters.`);
+    setBusy(true);
+    const { error } = await sb.auth.updateUser({ password: pw });
+    setBusy(false);
+    if (error) return setMsg(error.message);
+    endRecovery();
+  }
+
   return (
     <main className="screen">
-      <h1>Not connected</h1>
+      <h1>Set a new password</h1>
       <div className="card">
-        <p>This build of FITPILOT has no Supabase settings, so it cannot sign anyone in or save anything.</p>
-        <p className="dim" style={{ marginTop: 10 }}>
-          Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (in GitHub: Settings, Secrets and variables, Actions) and build the app again.
-        </p>
+        <label className="lbl" htmlFor="np">New password</label>
+        <input id="np" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+        {msg && <p className="msg err" role="alert">{msg}</p>}
+        <button className="btn" disabled={busy} onClick={submit}>{busy ? 'Please wait' : 'Save password'}</button>
       </div>
     </main>
   );

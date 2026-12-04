@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { FitPilot, isNative, type RunSnapshot } from './native';
-import { COACH_VOICE } from './voice';
-import { NextWorkout, PICK } from './nextWorkout';
-import { SessionRunner } from './session';
-import { buildSteps } from './steps';
+import { COACH } from './coach';
+import { NextWorkout } from './nextWorkout';
+import { syncNow } from './syncNow';
 import { buildPhases, fmtPace, fmtTime, kcalFor, parsePace, runLog, saveRun, thin } from './runs';
-import { runIntervals, mmss, type Group } from './data/program';
+import { runIntervals, mmss } from './data/program';
 import { load, save } from './store';
 import { getProfile } from './data/profile';
 
-type Prefs = { mode: 'run' | 'walk'; target: string; coach: boolean; guided: boolean; goalKm: number };
-const GOALS_KM = [1, 2, 3, 5];
+type Prefs = { mode: 'run' | 'walk'; target: string; targetKm: string; coach: boolean; guided: boolean };
+const DEFAULT_PREFS: Prefs = { mode: 'run', target: '7:30', targetKm: '2', coach: true, guided: true };
+
+/** The distance goal in km, or 0 when the box is empty or not a sensible number. */
+const goalKm = (s: string): number => { const n = Number(s.replace(',', '.')); return n > 0 && n <= 100 ? n : 0; };
 
 const minText = (sec: number) => String(Math.round(sec / 6) / 10);
 
@@ -29,7 +31,7 @@ function Route({ pts }: { pts: [number, number][] }) {
 }
 
 export function RunTracker({ week, onClose }: { week: number; onClose?: () => void }) {
-  const [p, setP] = useState<Prefs>(() => ({ mode: 'run', target: '7:30', coach: true, guided: true, goalKm: 2, ...load<Partial<Prefs>>('runPrefs', {}) }));
+  const [p, setP] = useState<Prefs>(() => ({ ...DEFAULT_PREFS, ...load<Partial<Prefs>>('runPrefs', {}) }));
   const [snap, setSnap] = useState<RunSnapshot | null>(null);
   const [route, setRoute] = useState<[number, number][]>([]);
   const [msg, setMsg] = useState('');
@@ -38,9 +40,7 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
   const [check, setCheck] = useState({ km: '', min: '' });
   const [manual, setManual] = useState({ km: '', min: '' });
   const [, setTick] = useState(0);
-  // After a saved run the coach suggests the next workout and the user picks the muscle group
-  const [nextUp, setNextUp] = useState(false);
-  const [train, setTrain] = useState<Group | null>(null);
+  const [next, setNext] = useState(false); // after a saved run the coach offers the next workout
   const seen = useRef(0);
   const kg = getProfile().weightKg;
   // Calories need the user's weight from the Profile screen; without it there is no estimate
@@ -84,9 +84,8 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
     setRoute([]);
     try {
       await FitPilot.startRun({
-        mode: p.mode, targetPaceSec: p.mode === 'run' ? parsePace(p.target) ?? 0 : 0, coach: p.coach,
-        phases: p.mode === 'run' && p.guided ? buildPhases(week) : [], rate: COACH_VOICE.rate, volume: COACH_VOICE.volume * 100, language: COACH_VOICE.language,
-        targetDistanceM: p.goalKm * 1000,
+        mode: p.mode, targetPaceSec: p.mode === 'run' ? parsePace(p.target) ?? 0 : 0, targetKm: goalKm(p.targetKm), coach: p.coach,
+        phases: p.mode === 'run' && p.guided ? buildPhases(week) : [], rate: COACH.rate, volume: 100, language: COACH.language,
       });
     } catch (e) {
       setMsg(e instanceof Error ? e.message : 'Could not start tracking.');
@@ -126,8 +125,9 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
       avgPaceSec: c.km > 0.01 ? c.durationS / c.km : null, kcal: kcalOf(snap.mode, c.km), route: thin(route),
     });
     resolve(snap);
-    setMsg('Saved.');
-    setNextUp(true);
+    setMsg('');
+    void syncNow(); // upload straight away
+    setNext(true);  // the coach now offers the next workout
   }
 
   function discardRun() {
@@ -137,10 +137,7 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
     onClose?.();
   }
 
-  if (train) {
-    return <SessionRunner steps={buildSteps({ title: PICK[train], run: false, groups: [train] }, week)} title={PICK[train]} week={week} onClose={() => { setTrain(null); setNextUp(false); onClose?.(); }} />;
-  }
-  if (nextUp) return <NextWorkout week={week} onPick={setTrain} onSkip={() => { setNextUp(false); onClose?.(); }} />;
+  if (next) return <NextWorkout week={week} onClose={() => { setNext(false); onClose?.(); }} />;
 
   return (
     <>
@@ -153,11 +150,9 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
             <button className={`chip ${p.mode === 'walk' ? 'on' : ''}`} aria-pressed={p.mode === 'walk'} onClick={() => setP({ ...p, mode: 'walk' })}>Walk</button>
           </div>
           <div className="card">
-            <p className="lbl" style={{ marginTop: 0 }}>Distance goal. The coach tells you when you are nearly there and when you are done.</p>
-            <div className="chips">
-              {GOALS_KM.map((k) => <button key={k} className={`chip ${p.goalKm === k ? 'on' : ''}`} aria-pressed={p.goalKm === k} onClick={() => setP({ ...p, goalKm: k })}>{k} km</button>)}
-              <button className={`chip ${p.goalKm === 0 ? 'on' : ''}`} aria-pressed={p.goalKm === 0} onClick={() => setP({ ...p, goalKm: 0 })}>No goal</button>
-            </div>
+            <label className="lbl" htmlFor="tk" style={{ marginTop: 0 }}>Distance goal (km)</label>
+            <input id="tk" inputMode="decimal" placeholder="2" value={p.targetKm} onChange={(e) => setP({ ...p, targetKm: e.target.value })} />
+            <p className="dim" style={{ marginTop: 8 }}>The coach tells you when you are nearly there and when you have finished. Leave it empty to run without a goal.</p>
           </div>
           {p.mode === 'run' && (
             <div className="card">
@@ -199,13 +194,15 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
         const km = snap.distanceM / 1000;
         const cur = snap.speedMs > 0.5 ? 1000 / snap.speedMs : null;
         const gps = !snap.gpsOn || snap.fixes === 0 ? 'Searching' : snap.accuracy <= 10 ? 'Good' : snap.accuracy <= 25 ? 'Fair' : 'Weak';
+        const goal = goalKm(p.targetKm);
+        const reached = goal > 0 && km >= goal;
         return (
           <>
             <p className="big-time">{fmtTime(snap.activeSec)}</p>
-            {p.goalKm > 0 && <div className="bar" aria-label={`${km.toFixed(2)} of ${p.goalKm} km`}><i style={{ width: `${Math.min(100, (km / p.goalKm) * 100)}%` }} /></div>}
             <p className="dim" style={{ textAlign: 'center', marginTop: 6 }}>{snap.paused ? 'Paused' : snap.phaseLabel ? `${snap.phaseLabel} · ${snap.phaseRemaining} s left` : 'Tracking'}</p>
             <div className="card">
               <div className="row"><span>Distance</span><b>{km.toFixed(2)} km</b></div>
+              {goal > 0 && <div className="row"><span>Goal {goal} km</span><b>{reached ? 'Reached' : `${(goal - km).toFixed(2)} km to go`}</b></div>}
               <div className="row"><span>Pace now</span><b>{fmtPace(cur)} /km</b></div>
               <div className="row"><span>Speed</span><b>{(snap.speedMs * 3.6).toFixed(1)} km/h</b></div>
               <div className="row"><span>Average pace</span><b>{fmtPace(km > 0.01 ? snap.activeSec / km : null)} /km</b></div>
@@ -213,8 +210,9 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
               <div className="row"><span>GPS signal</span><b>{gps}</b></div>
             </div>
             <Route pts={route} />
+            {reached && <p className="msg ok" role="status">Goal reached. Finish your {snap.mode}, then choose your next workout.</p>}
+            <button className="btn" onClick={() => FitPilot.stopRun().catch(() => undefined)}>{reached ? `Finish ${snap.mode}` : 'Stop and review'}</button>
             <button className="btn" onClick={() => (snap.paused ? FitPilot.resumeRun() : FitPilot.pauseRun()).catch(() => undefined)}>{snap.paused ? 'Resume' : 'Pause'}</button>
-            <button className="btn" onClick={() => FitPilot.stopRun().catch(() => undefined)}>Stop and review</button>
           </>
         );
       })()}

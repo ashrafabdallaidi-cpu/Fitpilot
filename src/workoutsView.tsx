@@ -7,11 +7,9 @@ import { FIELDS, change, series, type FieldKey } from './measure';
 import { recordLines } from './records';
 import { setsPerDay } from './report';
 import { load, save } from './store';
-import { getProfile } from './data/profile';
-import { buildExerciseSteps } from './steps';
+import { buildExerciseSteps, type Step } from './steps';
+import { isDoneToday, markDone, undoDone } from './doneTicks';
 import { SessionRunner } from './session';
-import { tickDone, tickOf, untickDone } from './ticks';
-import { requestSync } from './sync';
 
 type Tab = 'library' | 'plan' | 'arms';
 const TABS: [Tab, string][] = [['library', 'Muscle library'], ['plan', '12-week plan'], ['arms', 'Arms and upper']];
@@ -21,12 +19,26 @@ const UPPER: Group[] = ['biceps', 'triceps', 'forearms', 'shoulders', 'neck'];
 const ARM_FIELDS: FieldKey[] = ['arm', 'forearm', 'shoulder', 'neck'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-function Card({ e, diagrams, onTick, onCoach }: { e: Exercise; diagrams: boolean; onTick: (e: Exercise, on: boolean) => void; onCoach: (e: Exercise) => void }) {
+function Card({ e, diagrams, week, onCoach }: { e: Exercise; diagrams: boolean; week: number; onCoach: (e: Exercise) => void }) {
   const h = howTo[e.id];
   const steps = h ? h[0].split(/(?<=[.!?])\s+/) : [];
-  const tick = tickOf(e.id);
+  const [done, setDone] = useState(() => isDoneToday(e.id));
+  const [note, setNote] = useState('');
+  // Ticking counts the exercise in today's stats. It can be taken back until it has been uploaded.
+  const toggle = () => {
+    if (!done) {
+      markDone(e, week);
+      setDone(true);
+      setNote('Counted in today’s stats.');
+    } else if (undoDone(e.id)) {
+      setDone(false);
+      setNote('');
+    } else {
+      setNote('Already saved to your account, so it stays.');
+    }
+  };
   return (
-    <article className={`xcard ${tick ? 'ticked' : ''}`}>
+    <article className="xcard">
       <p className="xmeta">{LEVEL[e.level]} · {gearLabel[e.gear]}</p>
       <div className="xhead"><h3>{e.name}</h3><span className="tag">{e.sets}</span></div>
       {diagrams && <ExerciseDiagram id={e.id} />}
@@ -39,9 +51,10 @@ function Card({ e, diagrams, onTick, onCoach }: { e: Exercise; diagrams: boolean
       )}
       <p className="dim">Rest {e.rest} s between sets</p>
       <label className="tick">
-        <input type="checkbox" checked={!!tick} disabled={!!tick && !tick.owns} onChange={(ev) => onTick(e, ev.target.checked)} />
-        <span>{tick ? (tick.owns ? 'Done today' : 'Done today, in your workout') : 'Mark as done'}</span>
+        <input type="checkbox" checked={done} onChange={toggle} />
+        <span>{done ? 'Done today' : 'Mark as done'}</span>
       </label>
+      {note && <p className="dim" role="status">{note}</p>}
       <button className="chip" onClick={() => onCoach(e)}>Coach me through it</button>
     </article>
   );
@@ -54,8 +67,7 @@ export function WorkoutsView() {
   const [armGroup, setArmGroup] = useState<'all' | Group>('all');
   const [field, setField] = useState<FieldKey>('arm');
   const { week } = programmeDay();
-  const [coaching, setCoaching] = useState<Exercise | null>(null);
-  const [, refresh] = useState(0);
+  const [coaching, setCoaching] = useState<{ title: string; steps: Step[] } | null>(null);
   const upperGroups = armGroup === 'all' ? UPPER : [armGroup];
   const ch = change(field);
   const meta = FIELDS.find((f) => f[0] === field)!;
@@ -64,17 +76,7 @@ export function WorkoutsView() {
     return !!ex && UPPER.includes(ex.group);
   });
 
-  // Checking an exercise logs it for today, adds it to Progress and uploads it
-  const onTick = (e: Exercise, on: boolean) => {
-    if (on) tickDone(e, week, getProfile().weightKg);
-    else untickDone(e.id);
-    requestSync();
-    refresh((n) => n + 1);
-  };
-
-  if (coaching) {
-    return <SessionRunner steps={buildExerciseSteps(coaching, week)} title={coaching.name} week={week} onClose={() => { setCoaching(null); refresh((n) => n + 1); }} />;
-  }
+  if (coaching) return <SessionRunner title={coaching.title} steps={coaching.steps} onClose={() => setCoaching(null)} />;
 
   return (
     <>
@@ -94,7 +96,9 @@ export function WorkoutsView() {
             <p className="msg err" role="note">Neck safety: only gentle holds and posture work. Never neck bridges or heavy neck loading. Stop and see a clinician for pain, dizziness, tingling or numbness.</p>
           )}
           <div className="xgrid">
-            {exercises.filter((e) => e.group === group).map((e) => <Card key={e.id} e={e} diagrams={diagrams} onTick={onTick} onCoach={setCoaching} />)}
+            {exercises.filter((e) => e.group === group).map((e) => (
+              <Card key={e.id} e={e} diagrams={diagrams} week={week} onCoach={(x) => setCoaching({ title: x.name, steps: buildExerciseSteps(x, week) })} />
+            ))}
           </div>
         </>
       )}

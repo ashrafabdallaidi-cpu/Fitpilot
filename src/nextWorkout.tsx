@@ -1,41 +1,37 @@
-import { useEffect } from 'react';
-import { schedule, type Group } from './data/program';
-import { say } from './voice';
-import { tickOf } from './ticks';
-import { plan } from './data/program';
+import { useEffect, useState } from 'react';
+import type { Day, Group } from './data/program';
+import { CHOICES, labelOf, suggestGroup } from './nextGroup';
+import { buildSteps } from './steps';
+import { hush, say } from './coach';
+import { syncNow } from './syncNow';
+import { SessionRunner } from './session';
 
-// What the muscle groups are called when choosing the next workout
-export const PICK: Record<Group, string> = {
-  chest: 'Chest', core: 'Stomach and core', glutes: 'Thighs and glutes', biceps: 'Biceps',
-  triceps: 'Triceps', forearms: 'Forearms', shoulders: 'Shoulders', neck: 'Neck',
-};
-const ORDER: Group[] = ['chest', 'core', 'glutes', 'biceps', 'triceps', 'shoulders', 'forearms', 'neck'];
-
-/** The first muscle group on today's plan that has no exercise checked off yet, or null on a rest or running day. */
-export function suggestedGroup(week: number, now = new Date()): Group | null {
-  const groups = schedule[now.getDay()].groups;
-  const open = groups.find((g) => plan({ title: '', run: false, groups: [g] }, week)[0]?.items.some((e) => !tickOf(e.id)));
-  return open ?? null;
-}
-
-/** After a run: the coach says what is next on the plan, and the user picks the muscle group to train. */
-export function NextWorkout({ week, onPick, onSkip }: { week: number; onPick: (g: Group) => void; onSkip: () => void }) {
-  const suggested = suggestedGroup(week);
+/** Shown when a run is saved: the coach suggests a muscle group, the person picks one, and the coach leads that workout. */
+export function NextWorkout({ week, onClose }: { week: number; onClose: () => void }) {
+  const [picked, setPicked] = useState<Group | null>(null);
+  const [suggested] = useState(() => suggestGroup());
   useEffect(() => {
-    say(suggested
-      ? `Well done. Your next workout is ${PICK[suggested]}. Tap it to begin, or choose another muscle group.`
-      : 'Well done. Choose the muscle group you want to train next.');
+    say(`Run saved. Well done. Your next workout: I suggest ${labelOf(suggested)}. Tap it to start, or choose another muscle group.`);
   }, []);
+
+  if (picked) {
+    const day: Day = { title: labelOf(picked), run: false, groups: [picked] };
+    return <SessionRunner title={labelOf(picked)} steps={buildSteps(day, week, 3)} onClose={onClose} />;
+  }
+
+  const finish = () => { hush(); say('Done for today. Well done.'); void syncNow(); onClose(); };
   return (
     <>
       <h1>Next workout</h1>
-      <p className="dim">{suggested ? `On your plan today: ${PICK[suggested]}. Choose it or pick any other.` : 'Pick the muscle group you want to train now.'}</p>
-      <div className="pickgrid">
-        {ORDER.map((g) => (
-          <button key={g} className={`chip pick ${g === suggested ? 'on' : ''}`} onClick={() => onPick(g)}>{PICK[g]}</button>
+      <p className="dim">Your run is saved. Pick what to train next and the coach will lead it.</p>
+      <button className="btn" onClick={() => setPicked(suggested)}>Start {labelOf(suggested)} (suggested)</button>
+      <p className="lbl">Or choose another</p>
+      <div className="chips">
+        {CHOICES.filter((c) => c.group !== suggested).map((c) => (
+          <button key={c.group} className="chip" onClick={() => setPicked(c.group)}>{c.label}</button>
         ))}
       </div>
-      <button className="link" onClick={onSkip}>Skip, I am done for now</button>
+      <button className="link" onClick={finish}>I am done for today</button>
     </>
   );
 }

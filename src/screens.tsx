@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
-import { exercises, gearLabel, groupLabel, mmss, phaseOf, phases, plan, programmeDay, runIntervals, schedule, type Group } from './data/program';
+import { groupLabel, mmss, phaseOf, plan, programmeDay, runIntervals, schedule } from './data/program';
 import { ageOf, firstName, getProfile, missingFields } from './data/profile';
 import { CalorieCard } from './calorieCard';
-import { EMAIL_DOMAIN, useAuth } from './auth';
-import { displayUsername } from './account';
-import { pending, runSync } from './sync';
-import { supabase } from './lib/supabase';
+import { pending } from './sync';
+import { syncNow } from './syncNow';
+import { load } from './store';
+import { shownLogin } from './lib/login';
+import { LOGIN_DOMAIN, useAuth } from './auth';
+import { useProfileRevision } from './useProfile';
+import { buildSteps } from './steps';
 import { ProfileEditor } from './profileEditor';
 import { SessionRunner } from './session';
 import { NutritionCard } from './nutritionCard';
@@ -50,10 +53,11 @@ export function HomeScreen() {
   const hello = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const items = plan(today, week);
   const r = runIntervals(week);
+  useProfileRevision();
   const me = getProfile();
   const first = firstName(me);
   const missing = missingFields(me);
-  if (training) return <SessionRunner day={today} week={week} onClose={() => setTraining(false)} />;
+  if (training) return <SessionRunner title={today.title} steps={buildSteps(today, week)} onClose={() => setTraining(false)} />;
   if (running) return <RunTracker week={week} onClose={() => setRunning(false)} />;
   return (
     <>
@@ -65,6 +69,7 @@ export function HomeScreen() {
         <div>
           <p className="dim">Today</p>
           <h2 style={{ margin: '2px 0 6px' }}>{today.title}</h2>
+          <p className="dim">{today.run ? 'Run day' : items.length > 0 ? 'Strength day' : 'Rest day'}</p>
         </div>
       </div>
       <div className="card">
@@ -87,7 +92,7 @@ export function HomeScreen() {
       {missing.length > 0 && (
         <div className="card">
           <h2 style={{ margin: 0 }}>Set up your profile</h2>
-          <p className="dim" style={{ marginTop: 6 }}>Open the Profile tab and add your {missing.join(', ')}. FITPILOT uses only what you enter to set your calorie limit and estimate the calories you burn. Nothing is filled in for you.</p>
+          <p className="dim" style={{ marginTop: 6 }}>Open the Profile tab and add your {missing.join(', ')}. FITPILOT uses it to set your calorie limit and estimate the calories you burn.</p>
         </div>
       )}
       <NutritionCard />
@@ -112,21 +117,19 @@ export function ProfileScreen() {
   const { session, signOut } = useAuth();
   const [, setRev] = useState(0);
   const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  useProfileRevision(); // redraws when the details are loaded from the account
   const me = getProfile();
-  const age = ageOf(me);
+  const age = ageOf(me); // worked out from the date of birth every time, so it rolls over on the birthday
   const summary = [age !== null ? `${age} years` : '', me.heightCm ? `${me.heightCm} cm` : '', me.weightKg ? `${me.weightKg} kg` : '', me.sex].filter(Boolean).join(' · ');
 
-  // Signing out first uploads what is waiting, so nothing is lost
-  async function leave() {
-    const sb = supabase;
-    if (!sb || !session) return;
-    setBusy(true);
+  async function out() {
     setNote('');
-    await runSync(sb, session.user.id);
-    setBusy(false);
-    if (pending() > 0 && !note) {
-      setNote('Some of your data has not uploaded yet. Connect to the internet and tap again to sign out anyway.');
+    await syncNow();
+    const waiting = pending() + (load<boolean>('profileDirty', false) ? 1 : 0);
+    if (waiting > 0 && !leaving) {
+      setLeaving(true);
+      setNote(`${waiting} thing${waiting === 1 ? ' has' : 's have'} not uploaded yet. Connect to the internet and tap Sign out again to retry, or tap again to sign out now. It will upload when you next sign in on this phone.`);
       return;
     }
     await signOut();
@@ -137,9 +140,9 @@ export function ProfileScreen() {
       <h1>{me.name.trim() || 'Your profile'}</h1>
       <p className="dim">{summary || 'Add your details below.'}</p>
       <div className="card">
-        <p className="dim">Signed in as <b>{displayUsername(session?.user.email, EMAIL_DOMAIN)}</b>. Your details and progress are saved to your account.</p>
-        {note && <p className="msg err" role="alert">{note}</p>}
-        <button className="btn" disabled={busy} onClick={leave}>{busy ? 'Uploading' : 'Sign out'}</button>
+        <p className="dim">Signed in as {shownLogin(session?.user.email, LOGIN_DOMAIN)}. Your details and progress are saved to your account.</p>
+        {note && <p className="msg err" role="status">{note}</p>}
+        <button className="btn" onClick={out}>Sign out</button>
       </div>
       <ProfileEditor onSaved={() => setRev((r) => r + 1)} />
       <CalorieCard />

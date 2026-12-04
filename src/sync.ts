@@ -8,7 +8,6 @@ import { exercises } from './data/program';
 import { daySummary } from './report';
 import { personalRecords } from './records';
 import { load, save } from './store';
-import { pushProfile } from './account';
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -149,10 +148,7 @@ export async function syncAll(sb: SupabaseClient, userId: string): Promise<numbe
       neck_cm: m.neck ?? null, thigh_cm: m.thigh ?? null,
     })), { onConflict: 'user_id,measured_on' })).error);
   }
-  // Sets the user removed (unchecked an exercise) are deleted from Supabase too
-  const gone = load<{ ids: string[]; dates: string[] }>('deleted', { ids: [], dates: [] });
-  for (const c of chunks(gone.ids, 100)) check((await sb.from('workout_sets').delete().in('id', c)).error);
-  const days = new Set([...gone.dates, ...allSets().map((s) => s.date), ...runLog().map((r) => r.date), ...workoutLog().map((w) => w.date), ...waterLog().map((w) => w.date), ...foodLog().map((f) => f.date)]);
+  const days = new Set([...allSets().map((s) => s.date), ...runLog().map((r) => r.date), ...workoutLog().map((w) => w.date), ...waterLog().map((w) => w.date), ...foodLog().map((f) => f.date)]);
   const daily = [...days].map((date) => {
     const d = daySummary(date);
     return {
@@ -162,7 +158,6 @@ export async function syncAll(sb: SupabaseClient, userId: string): Promise<numbe
     };
   });
   for (const c of chunks(daily, 200)) check((await sb.from('daily_progress').upsert(c, { onConflict: 'user_id,day' })).error);
-  if (gone.ids.length || gone.dates.length) save('deleted', { ids: [], dates: [] });
 
   return pushed;
 }
@@ -175,8 +170,6 @@ export async function runSync(sb: SupabaseClient, userId: string): Promise<boole
   running = true;
   try {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('Offline. Your data will upload when you are back online.');
-    // A profile change that could not reach the account earlier is sent first
-    if (load<boolean>('profileDirty', false)) await pushProfile(sb, userId);
     await syncAll(sb, userId);
     save('lastSync', Date.now());
     save('syncError', '');
@@ -189,8 +182,3 @@ export async function runSync(sb: SupabaseClient, userId: string): Promise<boole
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('fp-synced'));
   }
 }
-
-/** Asks the running background sync to upload now, for example right after a workout is finished. */
-export const requestSync = (): void => {
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event('fp-sync-now'));
-};

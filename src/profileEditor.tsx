@@ -3,13 +3,16 @@ import { supabase } from './lib/supabase';
 import { useAuth } from './auth';
 import { ACTIVITY, GOALS } from './calories';
 import { addMeasurement } from './measure';
-import { pushProfile } from './account';
+import { save as saveLocal } from './store';
 import {
-  getProfile, hasProfileData, HEIGHT_RANGE, inRange, parseNum, saveProfile, WEIGHT_RANGE,
+  getProfile, HEIGHT_RANGE, inRange, parseNum, saveProfile, WEIGHT_RANGE,
   type Activity, type Experience, type Goal, type Profile, type Sex,
 } from './data/profile';
+import { pushProfile } from './data/profileCloud';
+import { DobPicker, validDob } from './dobPicker';
+import { useProfileRevision } from './useProfile';
 
-// Everything here comes from the user's own account. Nothing is built into the app.
+// Everything here is typed in by the user, saved to their Supabase account, and kept on the phone as a copy.
 interface Form {
   name: string; dob: string; sex: Sex | ''; height: string; weight: string; activity: Activity; goal: Goal;
   conditions: string; experience: Experience; runningAbility: string; units: 'metric' | 'imperial';
@@ -20,11 +23,6 @@ const toForm = (p: Profile): Form => ({
   activity: p.activity, goal: p.goal, conditions: p.conditions, experience: p.experience, runningAbility: p.runningAbility, units: p.units,
 });
 
-const COLUMNS = 'full_name,date_of_birth,gender,height_cm,weight_kg,experience,running_ability,units';
-const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(v as T) ? (v as T) : fallback);
-const numOrNull = (v: unknown): number | null => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
-const today = () => new Date().toISOString().slice(0, 10);
-
 export function ProfileEditor({ onSaved }: { onSaved: () => void }) {
   const { session } = useAuth();
   const [f, setF] = useState<Form>(() => toForm(getProfile()));
@@ -32,22 +30,9 @@ export function ProfileEditor({ onSaved }: { onSaved: () => void }) {
   const [bad, setBad] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  // A new phone has nothing saved yet, so fill the form from the signed-in account once
-  useEffect(() => {
-    const sb = supabase;
-    if (!sb || !session || hasProfileData(getProfile())) return;
-    sb.from('profiles').select(COLUMNS).eq('id', session.user.id).maybeSingle().then(({ data }) => {
-      if (!data || hasProfileData(getProfile())) return;
-      saveProfile({
-        name: String(data.full_name ?? ''), dob: String(data.date_of_birth ?? ''), sex: oneOf<Sex | ''>(data.gender, ['male', 'female', 'other'], ''),
-        heightCm: numOrNull(data.height_cm), weightKg: numOrNull(data.weight_kg),
-        experience: oneOf<Experience>(data.experience, ['beginner', 'intermediate', 'advanced'], ''),
-        runningAbility: String(data.running_ability ?? ''), units: data.units === 'imperial' ? 'imperial' : 'metric',
-      });
-      setF(toForm(getProfile()));
-      onSaved();
-    });
-  }, [session]);
+  // Details loaded from the account when someone signs in replace what the form shows
+  const rev = useProfileRevision();
+  useEffect(() => { setF(toForm(getProfile())); }, [rev]);
 
   const set = (k: keyof Form) => (e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
   const fail = (m: string) => { setBad(true); setMsg(m); };
@@ -58,7 +43,7 @@ export function ProfileEditor({ onSaved }: { onSaved: () => void }) {
     const height = parseNum(f.height), weight = parseNum(f.weight);
     if (f.height.trim() && !inRange(height, HEIGHT_RANGE)) return fail(`Height must be between ${HEIGHT_RANGE[0]} and ${HEIGHT_RANGE[1]} cm.`);
     if (f.weight.trim() && !inRange(weight, WEIGHT_RANGE)) return fail(`Weight must be between ${WEIGHT_RANGE[0]} and ${WEIGHT_RANGE[1]} kg.`);
-    if (f.dob && (f.dob > today() || f.dob < '1900-01-01')) return fail('Check your date of birth.');
+    if (f.dob && !validDob(f.dob)) return fail('Check your date of birth.');
 
     const before = getProfile().weightKg;
     saveProfile({
@@ -69,23 +54,27 @@ export function ProfileEditor({ onSaved }: { onSaved: () => void }) {
     onSaved();
 
     const sb = supabase;
-    if (!sb || !session) return setMsg('Saved.');
+    if (!sb || !session) return fail('You are not signed in, so this could not be saved to your account.');
     setBusy(true);
-    // Everything is saved to the account, so it follows you to any phone
-    const err = await pushProfile(sb, session.user.id);
+    const error = await pushProfile(sb, session.user.id, getProfile());
     setBusy(false);
-    if (err) fail(`Saved, but the account could not update yet (${err}). FITPILOT will try again.`);
-    else setMsg('Saved to your account.');
+    if (error) {
+      saveLocal('profileDirty', true); // kept, and uploaded the next time the app can reach the account
+      fail('Could not reach your account yet. Your changes are kept and will upload automatically.');
+    } else {
+      saveLocal('profileDirty', false);
+      setMsg('Saved to your account.');
+    }
   }
 
   return (
     <div className="card">
       <h2 style={{ margin: 0 }}>Your details</h2>
-      <p className="dim" style={{ marginTop: 6 }}>These set your calorie limit and calorie estimates. Your age is worked out from your birth date.</p>
+      <p className="dim" style={{ marginTop: 6 }}>These are saved to your account. They set your calorie limit and calorie estimates.</p>
       <label className="lbl" htmlFor="pe-name">Name</label>
       <input id="pe-name" value={f.name} onChange={set('name')} autoComplete="name" />
-      <label className="lbl" htmlFor="pe-dob">Date of birth</label>
-      <input id="pe-dob" type="date" max={today()} value={f.dob} onChange={set('dob')} />
+      <p className="lbl">Date of birth</p>
+      <DobPicker value={f.dob} onChange={(iso) => setF({ ...f, dob: iso })} />
       <label className="lbl" htmlFor="pe-sex">Sex (used for the calorie formula)</label>
       <select id="pe-sex" value={f.sex} onChange={set('sex')}>
         <option value="">Not set</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option>

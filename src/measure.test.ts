@@ -1,75 +1,40 @@
-import { describe, expect, it } from 'vitest';
-import { formFrom, hasBodyMeasurements, latestValues, mergeRemote, readMeasureForm, type Measurement } from './measure';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { addMeasurement, latestValues, parseMeasurements } from './measure';
+import { getProfile } from './data/profile';
 
-const list: Measurement[] = [
-  { date: '2026-11-01', weight: 60, waist: 74, chest: 85 },
-  { date: '2026-12-01', weight: 58, waist: 72 },
-];
-
-describe('latest measurements', () => {
-  it('takes the newest value of each measurement, wherever it was recorded', () => {
-    const l = latestValues(list);
-    expect(l.waist).toEqual({ value: 72, date: '2026-12-01' });
-    expect(l.chest).toEqual({ value: 85, date: '2026-11-01' });
-    expect(l.weight?.value).toBe(58);
-    expect(l.hip).toBeUndefined();
-  });
-
-  it('does not count weight alone as body measurements', () => {
-    expect(hasBodyMeasurements(latestValues([{ date: '2026-12-01', weight: 58 }]))).toBe(false);
-    expect(hasBodyMeasurements(latestValues(list))).toBe(true);
-  });
-
-  it('fills the form with the saved numbers, or the profile weight when none is saved', () => {
-    expect(formFrom(latestValues(list), 99)).toMatchObject({ weight: '58', waist: '72', chest: '85' });
-    expect(formFrom({}, 58)).toEqual({ weight: '58' });
-    expect(formFrom({}, null)).toEqual({});
+beforeEach(() => {
+  const m = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); } },
   });
 });
 
-describe('reading the measurements form', () => {
-  const none = latestValues([]);
-
-  it('needs at least one number', () => {
-    expect(readMeasureForm({}, none).error).toBe('Enter at least one measurement.');
-    expect(readMeasureForm({ weight: '58' }, latestValues([{ date: '2026-12-01', weight: 58 }])).error).toBe('Enter at least one measurement.');
+describe('measurements on the profile', () => {
+  it('starts empty and shows the latest value of each measurement once saved', () => {
+    expect(latestValues()).toEqual({});
+    addMeasurement({ weight: 55, chest: 88 });
+    expect(latestValues()).toEqual({ weight: 55, chest: 88 });
   });
-
-  it('accepts a decimal comma and keeps only what is new', () => {
-    const r = readMeasureForm({ chest: '86,5', waist: '72', weight: '58' }, latestValues(list));
-    expect(r.error).toBeNull();
-    expect(r.values).toEqual({ chest: 86.5 });
+  it('replaces a value when it is edited the same day', () => {
+    addMeasurement({ chest: 88, waist: 70 });
+    addMeasurement({ chest: 89 });
+    expect(latestValues()).toEqual({ chest: 89, waist: 70 });
   });
-
-  it('reports no change when every number matches what is saved', () => {
-    const r = readMeasureForm({ waist: '72', chest: '85' }, latestValues(list));
-    expect(r.unchanged).toBe(true);
-    expect(r.values).toEqual({});
+  it('a saved weight becomes the profile weight', () => {
+    addMeasurement({ weight: 56.5 });
+    expect(getProfile().weightKg).toBe(56.5);
   });
-
-  it('rejects text, zero, negative and impossible numbers', () => {
-    expect(readMeasureForm({ waist: 'abc' }, none).error).toMatch(/Waist/);
-    expect(readMeasureForm({ waist: '0' }, none).error).toMatch(/Waist/);
-    expect(readMeasureForm({ waist: '-5' }, none).error).toMatch(/Waist/);
-    expect(readMeasureForm({ chest: '860' }, none).error).toMatch(/too large/);
-    expect(readMeasureForm({ weight: '5' }, none).error).toMatch(/Weight must be between/);
+  it('accepts commas, skips blank boxes and rounds to one decimal', () => {
+    expect(parseMeasurements({ weight: '55,25', chest: '', waist: ' 70 ' })).toEqual({ values: { weight: 55.3, waist: 70 }, error: null });
   });
-});
-
-describe('measurements saved on the account', () => {
-  it('adds what this phone is missing and never replaces what it has', () => {
-    const rows = [
-      { measured_on: '2026-12-01', weight_kg: 57, chest_cm: 86, waist_cm: null },
-      { measured_on: '2026-10-01', waist_cm: 76, hip_cm: '90' },
-    ];
-    const out = mergeRemote(list, rows);
-    expect(out.map((m) => m.date)).toEqual(['2026-10-01', '2026-11-01', '2026-12-01']);
-    expect(out[0]).toEqual({ date: '2026-10-01', waist: 76, hip: 90 });
-    expect(out[2]).toMatchObject({ weight: 58, waist: 72, chest: 86 }); // weight kept; chest was missing on that day
-    expect(list[1]).toEqual({ date: '2026-12-01', weight: 58, waist: 72 }); // the input is not changed
+  it('asks for at least one number', () => {
+    expect(parseMeasurements({}).error).toBe('Enter at least one measurement.');
+    expect(parseMeasurements({ chest: '  ' }).error).toBe('Enter at least one measurement.');
   });
-
-  it('ignores rows without a date or usable numbers', () => {
-    expect(mergeRemote([], [{ weight_kg: 60 }, { measured_on: '2026-12-01', weight_kg: 'x', chest_cm: 0 }])).toEqual([]);
+  it('rejects numbers that cannot be right, and says which one', () => {
+    expect(parseMeasurements({ weight: '5' }).error).toMatch(/Weight must be a number between 30 and 200 kg/);
+    expect(parseMeasurements({ arm: '900' }).error).toMatch(/Arm \(flexed\) must be a number between 5 and 300 cm/);
+    expect(parseMeasurements({ neck: 'abc' }).error).toMatch(/Neck must be/);
   });
 });

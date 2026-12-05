@@ -19,14 +19,6 @@ const set = (o: Partial<PendingSet> = {}): PendingSet => ({
 });
 
 describe('workout confirmation', () => {
-  it('records how many exercises were done when told', () => {
-    const start = Date.now() - 9000;
-    const { workout } = confirmWorkout({ startedAt: start, title: 'Chest', sets: [set(), set({ exerciseId: 'knee-pushup' })] }, 20, 60, 3);
-    expect(workout.exercises).toBe(3);
-    expect(workoutLog()[0].exercises).toBe(3);
-    const other = confirmWorkout({ startedAt: start + 1, title: 'Chest', sets: [set()] }, 20, 60).workout;
-    expect(other.exercises).toBeUndefined();
-  });
   it('counts nothing until the workout is confirmed', () => {
     const start = Date.now() - 5000;
     savePending({ startedAt: start, title: 'Chest', sets: [set(), set({ reps: 8 })] });

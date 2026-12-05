@@ -39,7 +39,10 @@ Deno.serve(async (req) => {
         contents: [{ role: 'user', parts: [{ text: `${String(context ?? '').slice(0, 400)}\n\nQuestion: ${question}` }] }],
       }),
     });
-    if (!res.ok) return json({ error: 'The coach is unavailable.' }, 502);
+    if (!res.ok) {
+      console.error('Gemini answered', res.status, (await res.text().catch(() => '')).slice(0, 300)); // shows in the function's logs
+      return json({ error: 'The coach is unavailable.', upstream: res.status }, 502);
+    }
     const data = await res.json();
     const answer = (data?.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('');
     return json({ answer: answer || 'I could not come up with an answer. Try rephrasing.' });

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { phases, type Group } from './data/program';
 import { isoToday } from './log';
-import { FIELDS, change, series, type FieldKey } from './measure';
+import { FIELDS, addMeasurement, change, series, type FieldKey } from './measure';
 import { daySummary, history, kcalPerDay, kmPerDay, lifetime, setsPerDay, weekSummary } from './report';
 import { fmtPace, fmtTime } from './runs';
 import { dailyLimit } from './calories';
@@ -21,6 +21,8 @@ const STRENGTH: { id: string; label: string; groups: Group[] }[] = [
 export function ProgressView() {
   const [pick, setPick] = useState(STRENGTH[0].id);
   const [field, setField] = useState<FieldKey>('waist');
+  const [form, setForm] = useState<Partial<Record<FieldKey, string>>>({});
+  const [, setTick] = useState(0);
   const g = STRENGTH.find((s) => s.id === pick) ?? STRENGTH[0];
   const d = daySummary(isoToday());
   const records = recordLines();
@@ -31,6 +33,18 @@ export function ProgressView() {
   const ch = change(field);
   const meta = FIELDS.find((f) => f[0] === field)!;
   const pts = series(field).map((p) => ({ label: p.date.slice(5), value: p.value }));
+
+  function saveMeasure() {
+    const vals: Partial<Record<FieldKey, number>> = {};
+    for (const [key] of FIELDS) {
+      const n = Number(form[key]);
+      if (form[key] && n > 0) vals[key] = n;
+    }
+    if (Object.keys(vals).length === 0) return;
+    addMeasurement(vals);
+    setForm({});
+    setTick((t) => t + 1);
+  }
 
   return (
     <>
@@ -113,10 +127,16 @@ export function ProgressView() {
 
       <h2>Measurements</h2>
       <div className="card">
-        <div className="card-head">
-          <p className="dim" style={{ margin: 0 }}>Your measurements are kept in Profile. The charts below follow them.</p>
-          <button className="mini" onClick={() => window.dispatchEvent(new CustomEvent('fp-goto', { detail: 'profile' }))}>Open</button>
+        <p className="dim">Type your own numbers. Weight here also updates your calorie limit.</p>
+        <div className="grid2">
+          {FIELDS.map(([key, label, unit]) => (
+            <div key={key}>
+              <label className="lbl" htmlFor={`m-${key}`}>{label} ({unit})</label>
+              <input id={`m-${key}`} inputMode="decimal" value={form[key] ?? ''} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+            </div>
+          ))}
         </div>
+        <button className="btn" onClick={saveMeasure}>Save measurements</button>
       </div>
       <div className="chips">
         {FIELDS.map(([key, label]) => <button key={key} className={`chip ${field === key ? 'on' : ''}`} aria-pressed={field === key} onClick={() => setField(key)}>{label}</button>)}

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Home, Footprints, Dumbbell, TrendingUp, User } from 'lucide-react';
-import { AuthProvider, AuthScreen, ConfigMissing, NewPasswordScreen, useAuth } from './auth';
-import { ProfileGate } from './onboarding';
+import { AuthProvider, AuthScreen, NewPasswordScreen, useAuth } from './auth';
+import { Brand } from './brand';
 import { supabase } from './lib/supabase';
+import { FitPilot, isNative } from './native';
 import { useAutoSync } from './syncCard';
 import { HomeScreen, RunScreen, WorkoutsScreen, ProgressScreen, ProfileScreen } from './screens';
 
@@ -17,12 +18,9 @@ const tabs = [
 function Shell() {
   const [active, setActive] = useState<(typeof tabs)[number]['id']>('home');
   const { View } = tabs.find((t) => t.id === active)!;
+  // The morning alarm has been removed. Cancel any that an earlier version left scheduled, so none ring.
+  useEffect(() => { if (isNative) FitPilot.cancelAlarms().catch(() => undefined); }, []);
   useAutoSync();
-  useEffect(() => {
-    const go = (e: Event) => setActive((e as CustomEvent<(typeof tabs)[number]['id']>).detail);
-    window.addEventListener('fp-goto', go);
-    return () => window.removeEventListener('fp-goto', go);
-  }, []);
   // A new tab starts at the top instead of keeping the previous tab's scroll position
   const screenRef = useRef<HTMLElement>(null);
   useEffect(() => { screenRef.current?.scrollTo?.(0, 0); }, [active]);
@@ -45,11 +43,21 @@ function Shell() {
 
 function Gate() {
   const { session, ready, recovering } = useAuth();
-  if (!ready) return null;
-  if (!supabase) return <ConfigMissing />;
+  if (!ready) return <main className="screen"><Brand /><p className="dim">Loading</p></main>;
   if (recovering) return <NewPasswordScreen />;
+  if (!supabase) {
+    return (
+      <main className="screen">
+        <Brand />
+        <div className="card">
+          <h2 style={{ margin: 0 }}>Not connected</h2>
+          <p className="dim" style={{ marginTop: 8 }}>This build has no Supabase connection, so there is nowhere to save accounts. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY and build again.</p>
+        </div>
+      </main>
+    );
+  }
   if (!session) return <AuthScreen />;
-  return <ProfileGate><Shell /></ProfileGate>;
+  return <Shell />;
 }
 
 export default function App() {

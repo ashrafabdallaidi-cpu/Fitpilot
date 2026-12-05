@@ -46,20 +46,27 @@ patch(android / 'app/build.gradle', 'kotlin-android',
       r"\1\napply plugin: 'kotlin-android'",
       'the application plugin line')
 
-# 3. Permissions and the tracking service. Only adds what is missing, and removes what older builds added for alarms.
+# 3. Permissions, receivers and the tracking service. Only adds what is missing.
 manifest = android / 'app/src/main/AndroidManifest.xml'
 text = manifest.read_text()
 if '<application' not in text or '</application>' not in text:
     die('unexpected AndroidManifest.xml')
-text = re.sub(r'\s*<receiver android:name="\.AlarmReceiver"[^>]*/>', '', text)
-text = re.sub(r'\s*<receiver android:name="\.BootReceiver".*?</receiver>', '', text, flags=re.S)
-for gone in ('SCHEDULE_EXACT_ALARM', 'RECEIVE_BOOT_COMPLETED', 'VIBRATE'):
-    text = re.sub(r'\s*<uses-permission android:name="android\.permission\.' + gone + r'"\s*/>', '', text)
-perms = ['POST_NOTIFICATIONS', 'WAKE_LOCK', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION',
-         'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_LOCATION', 'CAMERA']
+perms = ['POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED', 'VIBRATE', 'WAKE_LOCK',
+         'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_LOCATION', 'CAMERA']
 uses = ''.join(f'    <uses-permission android:name="android.permission.{p}" />\n'
                for p in perms if f'android.permission.{p}"' not in text)
 parts = ''
+if '.AlarmReceiver' not in text:
+    parts += '''        <receiver android:name=".AlarmReceiver" android:exported="false" />
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+'''
 if '.RunService' not in text:
     parts += '        <service android:name=".RunService" android:exported="false" android:foregroundServiceType="location" />\n'
 if 'android.hardware.camera' not in text:
@@ -80,7 +87,7 @@ if parts:
     text = text.replace('</application>', parts + '    </application>', 1)
 manifest.write_text(text)
 
-# 4. FITPILOT launcher icon (adaptive and legacy) and splash screen
+# 4. FITPILOT launcher icon (adaptive and legacy)
 res_src = pathlib.Path('native/res')
 if res_src.is_dir():
     shutil.copytree(res_src, android / 'app/src/main/res', dirs_exist_ok=True)

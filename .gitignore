@@ -7,5 +7,3 @@ android/app/build
 android/.gradle
 android/local.properties
 public/mediapipe
-__pycache__
-*.pyc

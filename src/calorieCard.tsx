@@ -45,7 +45,7 @@ export function CalorieCard() {
           <p className="dim" style={{ marginTop: 8 }}>{bmiGuidance(plan.bmi)}</p>
           {plan.notes.map((n) => <p key={n} className="msg err">{n}</p>)}
           <p className="dim" style={{ marginTop: 8 }}>
-            Worked out with the Mifflin-St Jeor formula and your activity level ({ACTIVITY[p.activity].label.toLowerCase()}). It is an estimate. Weigh yourself once a week and update it under My measurements in Profile. If your weight has not moved after two weeks, lower the limit by about 100 kcal. If you lose more than 0.5 kg a week or feel weak, raise it.
+            Worked out with the Mifflin-St Jeor formula and your activity level ({ACTIVITY[p.activity].label.toLowerCase()}). It is an estimate. Weigh yourself once a week on Progress. If your weight has not moved after two weeks, lower the limit by about 100 kcal. If you lose more than 0.5 kg a week or feel weak, raise it.
           </p>
         </>
       )}

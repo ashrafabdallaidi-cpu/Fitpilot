@@ -4,6 +4,19 @@ import { useAuth } from './auth';
 import { ageOf, getProfile } from './data/profile';
 import { dailyLimit } from './calories';
 import { phaseOf, programmeDay } from './data/program';
+import { explainCoachFailure } from './coachErrors';
+
+/** Works out why the coach function failed: no connection, not deployed, no key, or Google refusing. */
+async function describeFailure(error: unknown): Promise<string> {
+  const e = error as { name?: string; context?: Response } | null;
+  if (e?.name === 'FunctionsFetchError' || !navigator.onLine) return explainCoachFailure({ status: null, offline: true });
+  if (e?.name === 'FunctionsHttpError' && e.context) {
+    let body: { error?: string; upstream?: number } = {};
+    try { body = await e.context.json(); } catch { /* the reply was not JSON */ }
+    return explainCoachFailure({ status: e.context.status, message: body.error, upstream: body.upstream });
+  }
+  return explainCoachFailure({ status: null });
+}
 
 export function CoachCard() {
   const { session } = useAuth();
@@ -30,8 +43,12 @@ export function CoachCard() {
     const notes = shareNotes && me.conditions.trim() ? ` Health notes from the user: ${me.conditions.trim().slice(0, 150)}.` : '';
     const context = `${facts}. Home equipment only.${notes}`.slice(0, 400); // the function reads at most 400 characters
     const { data, error } = await sb.functions.invoke('coach', { body: { question: q.trim(), context } });
+    if (error) {
+      setAnswer(await describeFailure(error));
+    } else {
+      setAnswer(data?.answer ? String(data.answer) : 'The coach did not send an answer. Try again.');
+    }
     setBusy(false);
-    setAnswer(error || !data?.answer ? 'The coach is unavailable right now. Your workouts are not affected.' : String(data.answer));
   };
 
   return (

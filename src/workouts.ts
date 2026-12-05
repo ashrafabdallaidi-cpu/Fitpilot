@@ -6,7 +6,6 @@ import { strengthKcal } from './calories';
 export interface WorkoutLog {
   id: number; date: string; startedAt: number; title: string;
   minutes: number; sets: number; reps: number; avgRpe: number | null; kcal: number;
-  exercises?: number; // how many exercises were ticked off or logged
 }
 
 export const workoutLog = () => load<WorkoutLog[]>('workouts', []);
@@ -39,7 +38,7 @@ export function defaultMinutes(startedAt: number, sets: PendingSet[]): number {
  * Counts a workout: writes its sets to the log and records the calories. Safe to call twice for the same
  * session, because a workout is stored once per start time. Returns the exercise ids that set a personal record.
  */
-export function confirmWorkout(p: PendingWorkout, minutes: number, kg: number | null, exercises?: number): { workout: WorkoutLog; records: string[]; already: boolean } {
+export function confirmWorkout(p: PendingWorkout, minutes: number, kg: number | null): { workout: WorkoutLog; records: string[]; already: boolean } {
   const list = workoutLog();
   const existing = list.find((w) => w.startedAt === p.startedAt);
   if (existing) return { workout: existing, records: [], already: true };
@@ -51,7 +50,6 @@ export function confirmWorkout(p: PendingWorkout, minutes: number, kg: number | 
   const workout: WorkoutLog = {
     id: Date.now(), date: isoToday(new Date(p.startedAt)), startedAt: p.startedAt, title: p.title,
     minutes, sets: sum.sets, reps: sum.reps, avgRpe: sum.avgRpe, kcal: strengthKcal(kg, minutes, sum.avgRpe),
-    ...(exercises !== undefined ? { exercises } : {}),
   };
   save('workouts', [...list, workout]);
   return { workout, records, already: false };

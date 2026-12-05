@@ -4,7 +4,7 @@ import { useAuth } from './auth';
 import { pending, runSync } from './sync';
 import { load } from './store';
 
-/** Uploads to the account: at start, a moment after anything is logged, every 5 minutes, when the app returns to view, and when the connection comes back. */
+/** Uploads in the background: at start, every 5 minutes, when the app returns to view, and when the phone comes back online. */
 export function useAutoSync() {
   const { session } = useAuth();
   const uid = session?.user.id;
@@ -13,18 +13,13 @@ export function useAutoSync() {
     if (!sb || !uid) return;
     const go = () => { void runSync(sb, uid); };
     const visible = () => { if (document.visibilityState === 'visible') go(); };
-    let soon: number | undefined;
-    const dirty = () => { window.clearTimeout(soon); soon = window.setTimeout(go, 1500); };
     go();
     const id = window.setInterval(go, 5 * 60_000);
     window.addEventListener('online', go);
-    window.addEventListener('fp-dirty', dirty);
     document.addEventListener('visibilitychange', visible);
     return () => {
       window.clearInterval(id);
-      window.clearTimeout(soon);
       window.removeEventListener('online', go);
-      window.removeEventListener('fp-dirty', dirty);
       document.removeEventListener('visibilitychange', visible);
     };
   }, [uid]);
@@ -46,12 +41,12 @@ export function SyncCard() {
   const error = load<string>('syncError', '');
   return (
     <div className="card">
-      <h2 style={{ margin: 0 }}>Account sync</h2>
+      <h2 style={{ margin: 0 }}>Backup and sync</h2>
       <div className="row"><span>Waiting to upload</span><b>{pending()}</b></div>
       <div className="row"><span>Last sync</span><b>{last ? new Date(last).toLocaleString() : 'Never'}</b></div>
       {error && <p className="msg err" role="alert">{error}</p>}
       <button className="btn" disabled={busy} onClick={async () => { setBusy(true); await runSync(sb, uid); setBusy(false); }}>{busy ? 'Syncing' : 'Sync now'}</button>
-      <p className="dim" style={{ marginTop: 8 }}>Your workouts, runs, food and measurements upload to your account automatically. With no signal they wait and upload when you are back online.</p>
+      <p className="dim" style={{ marginTop: 8 }}>Everything works offline. Uploads happen automatically when you are online.</p>
     </div>
   );
 }

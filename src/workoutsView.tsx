@@ -7,7 +7,9 @@ import { FIELDS, change, series, type FieldKey } from './measure';
 import { recordLines } from './records';
 import { setsPerDay } from './report';
 import { load, save } from './store';
-import { takeWantedMuscle } from './nav';
+import { buildExerciseSteps, type Step } from './steps';
+import { isDoneToday, markDone, undoDone } from './doneTicks';
+import { SessionRunner } from './session';
 
 type Tab = 'library' | 'plan' | 'arms';
 const TABS: [Tab, string][] = [['library', 'Muscle library'], ['plan', '12-week plan'], ['arms', 'Arms and upper']];
@@ -17,9 +19,24 @@ const UPPER: Group[] = ['biceps', 'triceps', 'forearms', 'shoulders', 'neck'];
 const ARM_FIELDS: FieldKey[] = ['arm', 'forearm', 'shoulder', 'neck'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-function Card({ e, diagrams }: { e: Exercise; diagrams: boolean }) {
+function Card({ e, diagrams, week, onCoach }: { e: Exercise; diagrams: boolean; week: number; onCoach: (e: Exercise) => void }) {
   const h = howTo[e.id];
   const steps = h ? h[0].split(/(?<=[.!?])\s+/) : [];
+  const [done, setDone] = useState(() => isDoneToday(e.id));
+  const [note, setNote] = useState('');
+  // Ticking counts the exercise in today's stats. It can be taken back until it has been uploaded.
+  const toggle = () => {
+    if (!done) {
+      markDone(e, week);
+      setDone(true);
+      setNote('Counted in today’s stats.');
+    } else if (undoDone(e.id)) {
+      setDone(false);
+      setNote('');
+    } else {
+      setNote('Already saved to your account, so it stays.');
+    }
+  };
   return (
     <article className="xcard">
       <p className="xmeta">{LEVEL[e.level]} · {gearLabel[e.gear]}</p>
@@ -33,17 +50,24 @@ function Card({ e, diagrams }: { e: Exercise; diagrams: boolean }) {
         </div>
       )}
       <p className="dim">Rest {e.rest} s between sets</p>
+      <label className="tick">
+        <input type="checkbox" checked={done} onChange={toggle} />
+        <span>{done ? 'Done today' : 'Mark as done'}</span>
+      </label>
+      {note && <p className="dim" role="status">{note}</p>}
+      <button className="chip" onClick={() => onCoach(e)}>Coach me through it</button>
     </article>
   );
 }
 
 export function WorkoutsView() {
   const [tab, setTab] = useState<Tab>('library');
-  const [group, setGroup] = useState<Group>(() => takeWantedMuscle() ?? 'chest');
+  const [group, setGroup] = useState<Group>('chest');
   const [diagrams, setDiagrams] = useState(() => load('showDiagrams', true));
   const [armGroup, setArmGroup] = useState<'all' | Group>('all');
   const [field, setField] = useState<FieldKey>('arm');
   const { week } = programmeDay();
+  const [coaching, setCoaching] = useState<{ title: string; steps: Step[] } | null>(null);
   const upperGroups = armGroup === 'all' ? UPPER : [armGroup];
   const ch = change(field);
   const meta = FIELDS.find((f) => f[0] === field)!;
@@ -51,6 +75,8 @@ export function WorkoutsView() {
     const ex = exercises.find((x) => x.id === r.exerciseId);
     return !!ex && UPPER.includes(ex.group);
   });
+
+  if (coaching) return <SessionRunner title={coaching.title} steps={coaching.steps} onClose={() => setCoaching(null)} />;
 
   return (
     <>
@@ -70,7 +96,9 @@ export function WorkoutsView() {
             <p className="msg err" role="note">Neck safety: only gentle holds and posture work. Never neck bridges or heavy neck loading. Stop and see a clinician for pain, dizziness, tingling or numbness.</p>
           )}
           <div className="xgrid">
-            {exercises.filter((e) => e.group === group).map((e) => <Card key={e.id} e={e} diagrams={diagrams} />)}
+            {exercises.filter((e) => e.group === group).map((e) => (
+              <Card key={e.id} e={e} diagrams={diagrams} week={week} onCoach={(x) => setCoaching({ title: x.name, steps: buildExerciseSteps(x, week) })} />
+            ))}
           </div>
         </>
       )}
@@ -120,7 +148,7 @@ export function WorkoutsView() {
           <div className="card">
             <Line data={series(field).map((p) => ({ label: p.date.slice(5), value: p.value }))} unit={meta[2]} />
             {ch && <p className="dim">{meta[1]}: {ch.first} to {ch.last} {meta[2]} ({ch.delta > 0 ? '+' : ''}{ch.delta}) since {ch.since}.</p>}
-            <p className="dim">Add measurements in Profile.</p>
+            <p className="dim">Add measurements on the Progress tab.</p>
           </div>
         </>
       )}

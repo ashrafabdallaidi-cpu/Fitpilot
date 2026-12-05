@@ -1,16 +1,14 @@
 import { useEffect, useState } from 'react';
-import { groupLabel, mmss, phaseOf, plan, programmeDay, runIntervals, schedule } from './data/program';
-import { ageOf, firstName, getProfile, missingFields } from './data/profile';
+import { exercises, gearLabel, groupLabel, mmss, phaseOf, phases, plan, programmeDay, runIntervals, schedule, type Group } from './data/program';
+import { ageOf, dobLabel, firstName, getProfile, missingFields } from './data/profile';
 import { CalorieCard } from './calorieCard';
-import { pending } from './sync';
-import { syncNow } from './syncNow';
-import { load } from './store';
-import { shownLogin } from './lib/login';
-import { LOGIN_DOMAIN, useAuth } from './auth';
-import { useProfileRevision } from './useProfile';
-import { buildSteps } from './steps';
+import { useAuth } from './auth';
 import { ProfileEditor } from './profileEditor';
+import { MeasurementsCard } from './measurementsCard';
+import { PermissionsCard } from './permissionsCard';
+import { VoiceCard } from './voiceCard';
 import { SessionRunner } from './session';
+import { ExerciseRow } from './exerciseRow';
 import { NutritionCard } from './nutritionCard';
 import { ProgressView } from './progressView';
 import { RunTracker } from './runTracker';
@@ -53,11 +51,11 @@ export function HomeScreen() {
   const hello = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const items = plan(today, week);
   const r = runIntervals(week);
-  useProfileRevision();
   const me = getProfile();
   const first = firstName(me);
   const missing = missingFields(me);
-  if (training) return <SessionRunner title={today.title} steps={buildSteps(today, week)} onClose={() => setTraining(false)} />;
+  const exerciseCount = items.reduce((n, g) => n + g.items.length, 0);
+  if (training) return <SessionRunner day={today} week={week} onClose={() => setTraining(false)} />;
   if (running) return <RunTracker week={week} onClose={() => setRunning(false)} />;
   return (
     <>
@@ -69,7 +67,7 @@ export function HomeScreen() {
         <div>
           <p className="dim">Today</p>
           <h2 style={{ margin: '2px 0 6px' }}>{today.title}</h2>
-          <p className="dim">{today.run ? 'Run day' : items.length > 0 ? 'Strength day' : 'Rest day'}</p>
+          <p className="dim">{exerciseCount > 0 ? `${exerciseCount} exercise${exerciseCount > 1 ? 's' : ''}${today.run ? ' and a run' : ''}` : today.run ? 'Run day' : 'Rest and walk'}</p>
         </div>
       </div>
       <div className="card">
@@ -92,7 +90,7 @@ export function HomeScreen() {
       {missing.length > 0 && (
         <div className="card">
           <h2 style={{ margin: 0 }}>Set up your profile</h2>
-          <p className="dim" style={{ marginTop: 6 }}>Open the Profile tab and add your {missing.join(', ')}. FITPILOT uses it to set your calorie limit and estimate the calories you burn.</p>
+          <p className="dim" style={{ marginTop: 6 }}>Open the Profile tab and add your {missing.join(', ')}. FITPILOT uses only what you enter to set your calorie limit and estimate the calories you burn.</p>
         </div>
       )}
       <NutritionCard />
@@ -116,36 +114,24 @@ export function ProgressScreen() {
 export function ProfileScreen() {
   const { session, signOut } = useAuth();
   const [, setRev] = useState(0);
-  const [note, setNote] = useState('');
-  const [leaving, setLeaving] = useState(false);
-  useProfileRevision(); // redraws when the details are loaded from the account
+  const [editorKey, setEditorKey] = useState(0); // the details form starts again when a measurement changes the weight
   const me = getProfile();
-  const age = ageOf(me); // worked out from the date of birth every time, so it rolls over on the birthday
+  const age = ageOf(me); // worked out from the date of birth every time, so it changes on the birthday
   const summary = [age !== null ? `${age} years` : '', me.heightCm ? `${me.heightCm} cm` : '', me.weightKg ? `${me.weightKg} kg` : '', me.sex].filter(Boolean).join(' · ');
-
-  async function out() {
-    setNote('');
-    await syncNow();
-    const waiting = pending() + (load<boolean>('profileDirty', false) ? 1 : 0);
-    if (waiting > 0 && !leaving) {
-      setLeaving(true);
-      setNote(`${waiting} thing${waiting === 1 ? ' has' : 's have'} not uploaded yet. Connect to the internet and tap Sign out again to retry, or tap again to sign out now. It will upload when you next sign in on this phone.`);
-      return;
-    }
-    await signOut();
-  }
-
   return (
     <>
       <h1>{me.name.trim() || 'Your profile'}</h1>
-      <p className="dim">{summary || 'Add your details below.'}</p>
+      <p className="dim">{summary}</p>
+      {me.dob && dobLabel(me.dob) && <p className="dim">Born {dobLabel(me.dob)}</p>}
       <div className="card">
-        <p className="dim">Signed in as {shownLogin(session?.user.email, LOGIN_DOMAIN)}. Your details and progress are saved to your account.</p>
-        {note && <p className="msg err" role="status">{note}</p>}
-        <button className="btn" onClick={out}>Sign out</button>
+        <p className="dim">{session?.user.email}</p>
+        <button className="btn" onClick={signOut}>Sign out</button>
       </div>
-      <ProfileEditor onSaved={() => setRev((r) => r + 1)} />
+      <MeasurementsCard onSaved={(weightChanged) => { setRev((r) => r + 1); if (weightChanged) setEditorKey((k) => k + 1); }} />
+      <ProfileEditor key={editorKey} onSaved={() => setRev((r) => r + 1)} />
       <CalorieCard />
+      <PermissionsCard />
+      <VoiceCard />
       <SyncCard />
       <CoachCard />
       <h2>Safety</h2>

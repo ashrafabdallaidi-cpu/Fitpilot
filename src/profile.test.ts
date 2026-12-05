@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ageOf, emptyProfile, firstName, getProfile, hasProfileData, missingFields, parseNum, saveProfile } from './data/profile';
+import { ageOf, dobLabel, emptyProfile, firstName, getProfile, hasProfileData, missingFields, parseNum, saveProfile } from './data/profile';
 import { addMeasurement } from './measure';
 import { save } from './store';
 
@@ -35,6 +35,19 @@ describe('profile', () => {
     expect(ageOf({ ...p, dob: '' })).toBeNull();
     expect(ageOf({ ...p, dob: '2999-01-01' })).toBeNull();
     expect(ageOf({ ...p, dob: 'not a date' })).toBeNull();
+  });
+  it('age follows the date of birth and rolls over on the birthday', () => {
+    const p = { ...emptyProfile, dob: '2007-12-27' };
+    expect(ageOf(p, new Date(2026, 11, 3))).toBe(18);
+    expect(ageOf(p, new Date(2026, 11, 26))).toBe(18);
+    expect(ageOf(p, new Date(2026, 11, 27))).toBe(19);
+    expect(ageOf(p, new Date(2027, 0, 1))).toBe(19);
+  });
+  it('writes a date of birth in words', () => {
+    expect(dobLabel('2007-12-27')).toBe('27 Dec 2007');
+    expect(dobLabel('2008-03-05')).toBe('5 Mar 2008');
+    expect(dobLabel('')).toBe('');
+    expect(dobLabel('2008-13-01')).toBe('');
   });
   it('lists only what is still missing', () => {
     const p = { ...emptyProfile, dob: '2008-03-15', sex: 'male' as const, heightCm: 165 };

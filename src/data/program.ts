@@ -84,11 +84,11 @@ export const schedule: Day[] = [
   { title: 'Full body: arms, glutes and more', run: false, groups: ['chest', 'glutes', 'biceps', 'triceps', 'forearms', 'shoulders', 'neck'] },
 ];
 
-export function plan(day: Day, week: number, perGroup = 2) {
+export function plan(day: Day, week: number) {
   const cap = phaseOf(week).levelCap;
   return day.groups.map((group) => ({
     group,
-    items: exercises.filter((e) => e.group === group && e.level <= cap).sort((a, b) => b.level - a.level).slice(0, perGroup),
+    items: exercises.filter((e) => e.group === group && e.level <= cap).sort((a, b) => b.level - a.level).slice(0, 2),
   }));
 }
 

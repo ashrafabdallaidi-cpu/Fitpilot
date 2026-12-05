@@ -8,6 +8,7 @@ import { exercises } from './data/program';
 import { daySummary } from './report';
 import { personalRecords } from './records';
 import { load, save } from './store';
+import { inRange, WEIGHT_RANGE } from './data/profile';
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -19,7 +20,7 @@ function chunks<T>(list: T[], n: number): T[][] {
 function withUid<T extends { uid?: string }>(key: string, list: T[]): T[] {
   if (list.every((x) => x.uid)) return list;
   const next = list.map((x) => (x.uid ? x : { ...x, uid: crypto.randomUUID() }));
-  save(key, next);
+  save(key, next, true);
   return next;
 }
 
@@ -93,9 +94,13 @@ export async function syncAll(sb: SupabaseClient, userId: string): Promise<numbe
         counts.set(s.exerciseId, (counts.get(s.exerciseId) ?? 0) + 1);
         setNumber.set(s.uid as string, counts.get(s.exerciseId) as number);
       }
+      // A workout confirmed with Done for Today also gives the session its title and real length
+      const done = workoutLog().filter((w) => w.date === date).sort((a, b) => a.startedAt - b.startedAt);
+      const startMs = Math.min(day[0].at, ...done.map((w) => w.startedAt));
+      const endMs = Math.max(day[day.length - 1].at, ...done.map((w) => w.startedAt + w.minutes * 60000));
       check((await sb.from('exercise_sessions').upsert({
-        id: sessionIds[date], user_id: userId, session_date: date, title: 'Strength session',
-        started_at: iso(day[0].at), ended_at: iso(day[day.length - 1].at), completed: true,
+        id: sessionIds[date], user_id: userId, session_date: date, title: done.length ? done.map((w) => w.title).join(' + ') : 'Strength session',
+        started_at: iso(startMs), ended_at: iso(endMs), completed: true,
       })).error);
     }
     save('sessionUids', sessionIds);
@@ -148,6 +153,12 @@ export async function syncAll(sb: SupabaseClient, userId: string): Promise<numbe
       neck_cm: m.neck ?? null, thigh_cm: m.thigh ?? null,
     })), { onConflict: 'user_id,measured_on' })).error);
   }
+  // The newest weight you entered under Progress is also your weight on the account profile
+  const latest = body.filter((m) => m.weight !== undefined).sort((a, b) => a.date.localeCompare(b.date)).pop()?.weight;
+  if (latest !== undefined && inRange(latest, WEIGHT_RANGE) && latest !== load<number | null>('pushedWeight', null)) {
+    check((await sb.from('profiles').update({ weight_kg: latest }).eq('id', userId)).error);
+    save('pushedWeight', latest, true);
+  }
   const days = new Set([...allSets().map((s) => s.date), ...runLog().map((r) => r.date), ...workoutLog().map((w) => w.date), ...waterLog().map((w) => w.date), ...foodLog().map((f) => f.date)]);
   const daily = [...days].map((date) => {
     const d = daySummary(date);
@@ -163,10 +174,11 @@ export async function syncAll(sb: SupabaseClient, userId: string): Promise<numbe
 }
 
 let running = false;
+let again = false; // something changed while a sync was already running
 
 /** Never throws. Records the time or the error so the Profile screen can show it. */
 export async function runSync(sb: SupabaseClient, userId: string): Promise<boolean> {
-  if (running) return false;
+  if (running) { again = true; return false; }
   running = true;
   try {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('Offline. Your data will upload when you are back online.');
@@ -180,5 +192,12 @@ export async function runSync(sb: SupabaseClient, userId: string): Promise<boole
   } finally {
     running = false;
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('fp-synced'));
+    if (again) { again = false; void runSync(sb, userId); }
   }
+}
+
+/** Waits for any upload already running, uploads once more, and says whether everything is now on the account. Never throws. */
+export async function syncAndWait(sb: SupabaseClient, userId: string): Promise<boolean> {
+  for (let i = 0; i < 40 && running; i++) await new Promise((r) => setTimeout(r, 250));
+  return runSync(sb, userId);
 }

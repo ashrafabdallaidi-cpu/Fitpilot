@@ -44,6 +44,9 @@ object RunState {
     @Volatile var phaseLabel = ""
     @Volatile var phaseKind = ""
     @Volatile var phaseRemaining = 0
+    @Volatile var goalM = 0.0 // distance goal in metres, 0 for none
+    @Volatile var goalNear = false
+    @Volatile var goalReached = false
     val points = ArrayList<DoubleArray>()
 
     fun reset(newMode: String) {
@@ -52,6 +55,7 @@ object RunState {
         startedWall = System.currentTimeMillis(); activeMs = 0L; lastTickRt = SystemClock.elapsedRealtime()
         distanceM = 0.0; speedMs = 0.0; accuracy = -1f; fixCount = 0; lastFixRt = 0L; skipNext = false
         phaseLabel = ""; phaseKind = ""; phaseRemaining = 0
+        goalM = 0.0; goalNear = false; goalReached = false
     }
 
     fun snapshot(since: Int): JSObject {
@@ -67,6 +71,7 @@ object RunState {
             put("speedMs", speedMs); put("accuracy", accuracy.toDouble()); put("fixes", fixCount)
             put("phaseLabel", phaseLabel); put("phaseKind", phaseKind); put("phaseRemaining", phaseRemaining)
             put("pointCount", count); put("points", pts)
+            put("goalM", goalM); put("goalNear", goalNear); put("goalReached", goalReached)
         }
     }
 }
@@ -93,8 +98,6 @@ class RunService : Service(), LocationListener {
     private var lastPhase = -1
     private var lastCountSec = -1
     private var nextKm = 1
-    private var warnedNear = false
-    private var warnedDone = false
     private val ticker = object : Runnable {
         override fun run() { tick(); main.postDelayed(this, 1000) }
     }
@@ -128,8 +131,8 @@ class RunService : Service(), LocationListener {
         cfg = c
         phases = c.optJSONArray("phases") ?: JSONArray()
         RunState.reset(c.optString("mode", "run"))
+        RunState.goalM = c.optDouble("goalKm", 0.0).coerceIn(0.0, 100.0) * 1000
         lastAnnounceRt = 0L; lastState = ""; streak = 0; lastCoachSec = 0L; lastPhase = -1; lastCountSec = -1; nextKm = 1
-        warnedNear = false; warnedDone = false
         voice = Voice(this, AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
         val n = notification("Starting")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
@@ -194,11 +197,11 @@ class RunService : Service(), LocationListener {
         guide()
         if (!RunState.active) return
         coach(now)
+        val goalSpoke = goal()
         if (RunState.distanceM >= nextKm * 1000) {
-            say("$nextKm kilometre${if (nextKm > 1) "s" else ""} done.")
+            if (!goalSpoke) say("$nextKm kilometre${if (nextKm > 1) "s" else ""} done.")
             nextKm++
         }
-        announceTarget()
         val sec = RunState.activeMs / 1000
         if (sec % 5 == 0L) {
             val text = String.format(Locale.US, "%.2f km  %d:%02d", RunState.distanceM / 1000, sec / 60, sec % 60)
@@ -207,20 +210,27 @@ class RunService : Service(), LocationListener {
         }
     }
 
-    /** Tells the runner when the distance target is close and when it is reached. The app then offers the next workout. */
-    private fun announceTarget() {
-        val targetM = cfg.optDouble("targetKm", 0.0) * 1000.0
-        if (targetM <= 0.0) return
-        val left = targetM - RunState.distanceM
-        val what = if (RunState.mode == "walk") "walk" else "run"
-        if (!warnedDone && left <= 0.0) {
-            warnedDone = true
-            warnedNear = true
-            say("Target reached. Your $what is complete. Finish it, then choose your next workout.")
-        } else if (!warnedNear && left <= minOf(200.0, targetM * 0.1)) {
-            warnedNear = true
-            say("Your $what is almost over. Start thinking about your next workout.")
+    /**
+     * Distance goal: warns when the run is nearly complete and asks for the next muscle group, then marks the goal reached.
+     * The run is not stopped for the user. Returns true when it spoke, so the kilometre call does not talk over it.
+     */
+    private fun goal(): Boolean {
+        val g = RunState.goalM
+        if (g <= 0.0) return false
+        val left = g - RunState.distanceM
+        if (!RunState.goalReached && left <= 0.0) {
+            RunState.goalReached = true
+            RunState.goalNear = true
+            say("Distance goal reached. Well done. Press stop when you are ready, then choose your next target on the screen.")
+            return true
         }
+        if (!RunState.goalNear && left <= minOf(200.0, g * 0.1)) {
+            RunState.goalNear = true
+            val metres = (Math.round(left / 10.0) * 10).toInt()
+            say("Almost there. About $metres metres to go. Think about your next target: biceps, triceps, thighs, or core.")
+            return true
+        }
+        return false
     }
 
     /** Spoken warm-up, jog, walk and cool-down phases with a 3-2-1 before each change. */
@@ -282,11 +292,11 @@ class RunService : Service(), LocationListener {
         RunState.finished = true
         val km = String.format(Locale.US, "%.1f", RunState.distanceM / 1000)
         val text = if (RunState.mode == "run")
-            "Run complete. You covered $km kilometres. Well done."
+            "Your running session is complete. You have covered $km kilometres. Start walking back to your training area. Your strength workout is coming up."
         else "Your walk is complete. You have covered $km kilometres. Well done."
         lastAnnounceRt = SystemClock.elapsedRealtime()
         voice?.say(text, cfg.optDouble("rate", 1.0).toFloat(), cfg.optInt("volume", 100) / 100f,
-            cfg.optString("language").ifBlank { null }, done = { main.post { finishService() } })
+            cfg.optString("language").ifBlank { null }, done = { main.post { finishService() } }, lower = cfg.optString("music") == "lower")
         main.postDelayed({ finishService() }, 20_000)
     }
 
@@ -299,7 +309,8 @@ class RunService : Service(), LocationListener {
 
     private fun say(text: String) {
         lastAnnounceRt = SystemClock.elapsedRealtime()
-        voice?.say(text, cfg.optDouble("rate", 1.0).toFloat(), cfg.optInt("volume", 100) / 100f, cfg.optString("language").ifBlank { null })
+        voice?.say(text, cfg.optDouble("rate", 1.0).toFloat(), cfg.optInt("volume", 100) / 100f, cfg.optString("language").ifBlank { null },
+            lower = cfg.optString("music") == "lower")
     }
 
     private fun spoken(s: Int): String {

@@ -1,14 +1,15 @@
-import logo from './logo.png';
+import logo from './logo.jpg';
 
-// The FITPILOT mark: a red arrow forming an F. Transparent PNG made from assets/logo-source.jpg.
-export function Logo({ size = 30 }: { size?: number }) {
-  return <img className="logo" src={logo} alt="FITPILOT" height={size} style={{ height: size, width: 'auto' }} />;
+// The FITPILOT logo, exactly as supplied (assets/logo-source.jpg), only resized. Its black background is blended
+// into the dark page by the browser, so the artwork itself is not edited.
+export function Logo({ size = 44 }: { size?: number }) {
+  return <img className="logo" src={logo} alt="FITPILOT" width={size} height={size} style={{ width: size, height: size }} />;
 }
 
 export function Brand() {
   return (
     <div className="brand">
-      <Logo size={30} />
+      <Logo size={44} />
       <span>FIT<em>PILOT</em></span>
     </div>
   );

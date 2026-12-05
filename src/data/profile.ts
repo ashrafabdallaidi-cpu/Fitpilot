@@ -1,7 +1,7 @@
 import { load, save } from '../store';
 
-// Nothing in this file belongs to a particular person. Every value comes from the Profile screen,
-// is stored on this phone, and is only copied to Supabase when the user is signed in.
+// Nothing in this file belongs to a particular person. Every value is typed in by the signed-in user, kept in
+// their Supabase account, and mirrored here (per account) so the app can read it without waiting for the network.
 
 export type Sex = 'male' | 'female' | 'other';
 export type Activity = 'sedentary' | 'light' | 'moderate' | 'active';
@@ -16,15 +16,16 @@ export interface Profile {
   weightKg: number | null;
   activity: Activity;
   goal: Goal;
-  conditions: string; // health conditions, injuries, allergies: stays on this phone
+  conditions: string; // health conditions, injuries, allergies
   experience: Experience;
   runningAbility: string;
   units: 'metric' | 'imperial';
+  onboarded: boolean; // true once the user has finished first-time set-up
 }
 
 export const emptyProfile: Profile = {
   name: '', dob: '', sex: '', heightCm: null, weightKg: null, activity: 'light', goal: 'maintain',
-  conditions: '', experience: '', runningAbility: '', units: 'metric',
+  conditions: '', experience: '', runningAbility: '', units: 'metric', onboarded: false,
 };
 
 export const WEIGHT_RANGE = [30, 200] as const;
@@ -72,6 +73,14 @@ export function ageOf(p: Profile, at = new Date()): number | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(p.dob)) return null;
   const a = ageOn(p.dob, at);
   return Number.isFinite(a) && a >= 0 && a <= 120 ? a : null;
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "27 Dec 2007" for a stored YYYY-MM-DD date of birth, or '' when it is not a date. */
+export function dobLabel(dob: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob);
+  return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : '';
 }
 
 /** What still has to be filled in before a calorie limit can be worked out. */

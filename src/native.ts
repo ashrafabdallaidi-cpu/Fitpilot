@@ -1,77 +1,52 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-
-export interface AlarmSpec {
-  id: number;
-  kind: 'wake' | 'prepare' | 'session';
-  hour: number;
-  minute: number;
-  days: number[]; // 1 = Sunday ... 7 = Saturday
-  message: string;
-  vibrate: boolean;
-  volume: number; // 0-100
-  rate: number;
-  language: string;
-  snoozeMinutes: number;
-}
-
-export interface DeviceInfo {
-  sdk: number; release: string; manufacturer: string; model: string;
-  exactAlarms: boolean; batteryUnrestricted: boolean; freeStorageMb: number; batteryPercent: number;
-  hasCamera: boolean; hasGps: boolean; hasStepCounter: boolean; hasAccelerometer: boolean;
-}
+import { pickCoachVoice } from './voiceRank';
 
 export interface RunConfig {
-  mode: 'run' | 'walk'; targetPaceSec: number; targetKm: number; coach: boolean;
+  mode: 'run' | 'walk'; targetPaceSec: number; coach: boolean; goalKm: number; // 0 means no distance goal
   phases: { name: string; kind: 'walk' | 'jog'; seconds: number }[];
-  rate: number; volume: number; language: string;
+  rate: number; volume: number; language: string; music: MusicMode;
 }
 export interface RunSnapshot {
   active: boolean; paused: boolean; finished: boolean; mode: 'run' | 'walk'; startedAt: number;
   activeSec: number; distanceM: number; speedMs: number; accuracy: number; fixes: number; gpsOn: boolean;
   phaseLabel: string; phaseKind: string; phaseRemaining: number; pointCount: number; points: [number, number][];
+  goalM: number; goalNear: boolean; goalReached: boolean;
 }
 
+/** What other apps' audio does while the coach speaks: pause (mute) and resume, or get quieter and return. */
+export type MusicMode = 'pause' | 'lower';
+export type PermissionName = 'location' | 'camera' | 'notifications';
+export type PermissionState = 'granted' | 'denied' | 'prompt' | 'prompt-with-rationale';
+export interface InstalledVoice { name: string; language: string; recommended: boolean }
+
 interface FitPilotApi {
-  deviceInfo(): Promise<DeviceInfo>;
-  scheduleAlarms(o: { alarms: AlarmSpec[] }): Promise<{ exact: boolean; count: number }>;
-  cancelAlarms(): Promise<void>;
-  speak(o: { text: string; rate?: number; volume?: number; language?: string }): Promise<void>;
+  speak(o: { text: string; rate?: number; volume?: number; language?: string; keepMs?: number; music?: MusicMode }): Promise<void>;
   stopSpeaking(): Promise<void>;
-  openExactAlarmSettings(): Promise<void>;
-  openBatterySettings(): Promise<void>;
   openAppSettings(): Promise<void>;
-  listVoices(): Promise<{ voices: { name: string; language: string }[] }>;
+  openVoiceSettings(): Promise<void>;
+  listVoices(): Promise<{ voices: InstalledVoice[] }>;
   setVoice(o: { name: string | null }): Promise<void>;
   startRun(o: RunConfig): Promise<void>;
   pauseRun(): Promise<void>;
   resumeRun(): Promise<void>;
   stopRun(): Promise<void>;
   getRunState(o: { sinceIndex: number }): Promise<RunSnapshot>;
-  requestPermissions(o?: { permissions: string[] }): Promise<Record<string, string>>;
+  checkPermissions(): Promise<Record<PermissionName, PermissionState>>;
+  requestPermissions(o?: { permissions: PermissionName[] }): Promise<Record<PermissionName, PermissionState>>;
 }
 
 export const FitPilot = registerPlugin<FitPilotApi>('FitPilot');
 export const isNative = Capacitor.isNativePlatform();
 
-/**
- * Native Android TextToSpeech in the app; the browser's voice while developing on a computer.
- * Resolves when the sentence has been spoken (or was cut off by the next one), so callers can pace by it.
- */
-export async function speak(text: string, rate = 1, volume = 1, language = 'en-GB'): Promise<void> {
-  if (isNative) return FitPilot.speak({ text, rate, volume, language });
+/** Native Android TextToSpeech in the app; the browser's voice while developing on a computer. */
+export async function speak(text: string, rate = 1, volume = 1, language = 'en-GB', keepMs?: number, music: MusicMode = 'pause'): Promise<void> {
+  if (isNative) return FitPilot.speak({ text, rate, volume, language, keepMs, music });
   if (typeof speechSynthesis !== 'undefined') {
-    return new Promise<void>((resolve) => {
-      const u = new SpeechSynthesisUtterance(text);
-      u.rate = rate; u.volume = volume; u.lang = language; u.pitch = 0.9;
-      u.onend = () => resolve();
-      u.onerror = () => resolve();
-      speechSynthesis.cancel();
-      speechSynthesis.speak(u);
-    });
+    const u = new SpeechSynthesisUtterance(text);
+    const voices = speechSynthesis.getVoices().map((v) => ({ name: v.name, language: v.lang, v }));
+    const best = language === 'en-GB' ? pickCoachVoice(voices) : null;
+    if (best) u.voice = best.v;
+    u.rate = rate; u.volume = volume; u.lang = language;
+    speechSynthesis.speak(u);
   }
-}
-
-export async function stopSpeaking(): Promise<void> {
-  if (isNative) return FitPilot.stopSpeaking();
-  if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
 }

@@ -31,7 +31,7 @@ export function CoachCard() {
     const context = `${facts}. Home equipment only.${notes}`.slice(0, 400); // the function reads at most 400 characters
     const { data, error } = await sb.functions.invoke('coach', { body: { question: q.trim(), context } });
     setBusy(false);
-    setAnswer(error || !data?.answer ? 'The coach is unavailable right now. Your workouts still work offline.' : String(data.answer));
+    setAnswer(error || !data?.answer ? 'The coach is unavailable right now. Your workouts are not affected.' : String(data.answer));
   };
 
   return (

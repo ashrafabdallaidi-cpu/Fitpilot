@@ -1,0 +1,71 @@
+name: Unzip
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "*.zip"
+      - ".github/workflows/unzip.yml"
+
+# The built-in GitHub token is used automatically. No token or secret needs to be created.
+permissions:
+  contents: write
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip the project into the repository
+        run: |
+          set -e
+          ZIP=$(ls -- *.zip 2>/dev/null | head -n 1 || true)
+          if [ -z "$ZIP" ]; then
+            echo "::warning::No .zip file in the top folder of the repository. Upload fitpilot.zip there, then run this workflow again."
+            exit 0
+          fi
+          echo "Unzipping $ZIP"
+          rm -rf "$RUNNER_TEMP/x"
+          mkdir -p "$RUNNER_TEMP/x"
+          unzip -q -o "$ZIP" -d "$RUNNER_TEMP/x"
+          SRC="$RUNNER_TEMP/x"
+          # If everything sits inside one folder (fitpilot/), use the contents of that folder
+          if [ "$(ls -A "$SRC" | wc -l)" -eq 1 ] && [ -d "$SRC/$(ls -A "$SRC")" ]; then
+            SRC="$SRC/$(ls -A "$SRC")"
+          fi
+          # GitHub does not let the built-in token write workflow files, so park them in _workflows/
+          if [ -d "$SRC/.github/workflows" ]; then
+            mkdir -p _workflows
+            cp "$SRC"/.github/workflows/*.yml _workflows/
+            rm -rf "$SRC/.github"
+          fi
+          # Make the app's own folders match the zip. Without this, a file that a new version deleted or renamed
+          # stays in the repository, and old test files and old screens keep failing the type check and the tests.
+          # Only these folders are touched, and only when the zip holds the whole project.
+          if [ -f "$SRC/package.json" ] && [ -d "$SRC/src" ] && [ -d "$SRC/native" ]; then
+            for d in src native scripts assets public; do
+              [ -d "$SRC/$d" ] && [ -d "$d" ] || continue
+              while IFS= read -r -d '' f; do
+                if [ ! -e "$SRC/$f" ]; then
+                  echo "Removing $f (not in the zip)"
+                  rm -f -- "$f"
+                fi
+              done < <(find "$d" -type f -print0)
+              find "$d" -type d -empty -delete
+            done
+          fi
+          cp -a "$SRC"/. .
+          rm -f -- "$ZIP"
+
+      - name: Commit the unzipped files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing to commit"
+            exit 0
+          fi
+          git commit -q -m "Unzip project"
+          git push

@@ -1,5 +1,6 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js';
-import { addMeasurement, measurements } from '../measure';
+import { addMeasurement, measurements, mergeCloudMeasurements } from '../measure';
+import { liveSession } from '../lib/network';
 import { load, save } from '../store';
 import { getProfile, saveProfile, type Experience, type Profile, type Sex } from './profile';
 
@@ -79,11 +80,27 @@ export async function pushProfile(sb: SupabaseClient, userId: string, p: Profile
   return meta.error ? meta.error.message : null;
 }
 
+/** Copies the person's saved measurements from Supabase onto the phone. Returns false when they could not be read. */
+export async function pullMeasurements(sb: SupabaseClient, userId: string): Promise<boolean> {
+  try {
+    const { data, error } = await sb.from('body_measurements').select('*').eq('user_id', userId).order('measured_on');
+    if (error) return false;
+    mergeCloudMeasurements((data ?? []) as Row[]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Brings the phone's copy up to date with Supabase. Run when someone signs in or the app opens.
  * Details changed offline and not yet uploaded are uploaded instead of being overwritten.
  */
 export async function pullProfile(sb: SupabaseClient, user: User): Promise<void> {
+  // Without a live sign-in Supabase would answer as an anonymous visitor, with empty results instead of errors. Do nothing then.
+  if (!(await liveSession(sb))) return;
+  // Saved measurements come back first, so the sign-up weight below is never added on top of real history
+  const measuresRead = await pullMeasurements(sb, user.id);
   if (load<boolean>('profileDirty', false)) {
     const err = await pushProfile(sb, user.id, getProfile());
     if (!err) save('profileDirty', false);
@@ -93,8 +110,9 @@ export async function pullProfile(sb: SupabaseClient, user: User): Promise<void>
   const cloud = mergeCloud(row as Row | null, user.user_metadata as Row | undefined);
   if (Object.keys(cloud).length === 0) return;
   const p = saveProfile(cloud);
-  // The weight trend on Progress starts from the weight given at sign-up
-  if (p.weightKg && measurements().length === 0) addMeasurement({ weight: p.weightKg });
+  // The weight trend on Progress starts from the weight given at sign-up. Only for an account with no saved measurements
+  // anywhere: if Supabase could not be read, nothing is added, because it may already hold real ones.
+  if (p.weightKg && measuresRead && measurements().length === 0) addMeasurement({ weight: p.weightKg });
   // An account created before it could be confirmed has its details only on the account record: copy them to the table
   if (!row || !(row as Row).date_of_birth) await pushProfile(sb, user.id, p);
 }

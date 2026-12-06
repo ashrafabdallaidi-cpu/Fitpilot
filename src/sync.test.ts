@@ -1,9 +1,12 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { pending, syncAll } from './sync';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pending, runSync, syncAll } from './sync';
+import { load } from './store';
 import { logSet } from './log';
 import { addFood, addWater, foods } from './nutrition';
 import { addMeasurement } from './measure';
 import { saveRun } from './runs';
+
+afterEach(() => vi.unstubAllGlobals());
 
 beforeEach(() => {
   const m = new Map<string, string>();
@@ -16,9 +19,15 @@ beforeEach(() => {
 function fakeSupabase() {
   const calls: { table: string; op: string }[] = [];
   const result = (data: unknown = null) => Promise.resolve({ data, error: null });
+  /** An empty cloud: every read, however it is filtered, ordered or paged, finds no rows. */
+  const rows = (): Record<string, unknown> => {
+    const q: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => result([]).then(ok) };
+    for (const k of ['in', 'eq', 'order', 'range']) q[k] = () => q;
+    return q;
+  };
   const client = {
     from: (table: string) => ({
-      select: () => ({ in: () => result([]) }),
+      select: () => rows(),
       upsert: () => { calls.push({ table, op: 'upsert' }); return result(); },
       insert: (rows: unknown) => {
         calls.push({ table, op: 'insert' });
@@ -51,5 +60,65 @@ describe('syncAll', () => {
     const second = fakeSupabase();
     expect(await syncAll(second.sb, 'user-1')).toBe(0);
     expect(second.calls.map((c) => c.table)).not.toContain('workout_sets');
+  });
+});
+
+describe('runSync with a bad or missing connection', () => {
+  const online = () => vi.stubGlobal('navigator', { onLine: true });
+  /** A client that records every request, and whose sign-in is valid or not. */
+  const client = (session: unknown, fail?: Error) => {
+    const used: string[] = [];
+    const boom = () => { used.push('request'); throw fail ?? new Error('unexpected request'); };
+    return { used, sb: { auth: { getSession: () => Promise.resolve({ data: { session } }) }, from: boom } as never };
+  };
+
+  it('stays quiet while offline: no request, no error, the data waits on the phone', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    addFood(foods[0], 1);
+    const c = client({ user: { id: 'u' } });
+    expect(await runSync(c.sb, 'user-1')).toBe(false);
+    expect(c.used).toEqual([]);
+    expect(load('syncError', '')).toBe('');
+    expect(load('unreachable', false)).toBe(true);
+    expect(pending()).toBe(1);
+  });
+
+  it('waits when the saved sign-in has run out and cannot be renewed yet, instead of asking as an anonymous visitor', async () => {
+    online();
+    addFood(foods[0], 1);
+    const c = client(null);
+    expect(await runSync(c.sb, 'user-1')).toBe(false);
+    expect(c.used).toEqual([]);
+    expect(load('syncError', '')).toBe('');
+    expect(pending()).toBe(1);
+  });
+
+  it('treats a dropped or hung connection as offline, not as an error', async () => {
+    online();
+    addFood(foods[0], 1);
+    const c = client({ user: { id: 'u' } }, new TypeError('Failed to fetch'));
+    expect(await runSync(c.sb, 'user-1')).toBe(false);
+    expect(load('syncError', '')).toBe('');
+    expect(load('unreachable', false)).toBe(true);
+    expect(pending()).toBe(1);
+  });
+
+  it('still reports a real fault', async () => {
+    online();
+    addFood(foods[0], 1);
+    const c = client({ user: { id: 'u' } }, new Error('permission denied for table nutrition_logs'));
+    expect(await runSync(c.sb, 'user-1')).toBe(false);
+    expect(load('syncError', '')).toMatch(/permission denied/);
+  });
+
+  it('uploads again by itself once the connection is back', async () => {
+    online();
+    addFood(foods[0], 1);
+    const ok = fakeSupabase();
+    const withAuth = Object.assign(ok.sb as object, { auth: { getSession: () => Promise.resolve({ data: { session: { user: { id: 'u' } } } }) } }) as never;
+    expect(await runSync(withAuth, 'user-1')).toBe(true);
+    expect(pending()).toBe(0);
+    expect(load('unreachable', true)).toBe(false);
+    expect(load('syncError', 'x')).toBe('');
   });
 });

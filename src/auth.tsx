@@ -1,12 +1,14 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { supabase } from './lib/supabase';
+import { authStorageKey, supabase } from './lib/supabase';
+import { isOffline } from './lib/network';
+import { savedSession } from './lib/savedSession';
 import { App as CapApp } from '@capacitor/app';
 import { Logo } from './brand';
 import { clearAll, load, save } from './store';
 import { DEFAULT_LOGIN_DOMAIN, MIN_PASSWORD, loginEmail } from './lib/login';
 import { ACTIVITY, GOALS } from './calories';
-import { HEIGHT_RANGE, WEIGHT_RANGE, inRange, parseNum, type Activity, type Experience, type Goal, type Profile, type Sex } from './data/profile';
+import { HEIGHT_RANGE, WEIGHT_RANGE, getProfile, inRange, parseNum, type Activity, type Experience, type Goal, type Profile, type Sex } from './data/profile';
 import { metaOf, pullProfile } from './data/profileCloud';
 import { DobPicker, validDob } from './dobPicker';
 
@@ -54,9 +56,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const sb = supabase;
     if (!sb) return;
-    sb.auth.getSession().then(({ data }) => setSession(data.session)).catch(() => undefined).finally(() => setBooted(true));
+    // Starting with no internet must still open the app: wait only briefly for Supabase, then use the sign-in saved on the phone
+    // With no connection at all the wait is only long enough for a still-valid saved sign-in, which Supabase reads from the phone
+    within(sb.auth.getSession().then(({ data }) => data.session).catch(() => null), isOffline() ? 400 : 4000)
+      .then((s) => setSession(s ?? savedSession(authStorageKey)))
+      .finally(() => setBooted(true));
     const { data } = sb.auth.onAuthStateChange((event, s) => {
-      setSession(s);
+      setSession(s ?? (event === 'INITIAL_SESSION' ? savedSession(authStorageKey) : null));
       if (event === 'PASSWORD_RECOVERY') setRecovering(true);
     });
     return () => data.subscription.unsubscribe();
@@ -69,11 +75,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const user = session.user;
     let live = true;
     adoptPhone(user.id);
-    within(pullProfile(sb, user).catch(() => undefined), 8000).then(() => {
-      if (!live) return;
-      setLoadedFor(user.id);
-      window.dispatchEvent(new Event('fp-profile'));
-    });
+    const pulling = pullProfile(sb, user).catch(() => undefined);
+    void pulling.then(() => { if (live) window.dispatchEvent(new Event('fp-profile')); });
+    // A phone that already has the person's details opens almost at once, and with no internet it does not wait at all.
+    // Only a phone with no details yet waits for them.
+    const wait = isOffline() ? 0 : getProfile().dob ? 2500 : 8000;
+    void within(pulling, wait).then(() => { if (live) setLoadedFor(user.id); });
     return () => { live = false; };
   }, [uid]);
 
@@ -97,7 +104,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // The data stays on the phone after signing out, so signing back in is instant. It is cleared when a different person signs in.
   const signOut = async () => {
-    if (supabase) await supabase.auth.signOut();
+    if (!supabase) return;
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
+    } catch {
+      // No internet: sign out of this phone anyway. The sign-in is revoked on the server the next time it is online.
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+    }
   };
 
   const ready = booted && (!session || loadedFor === session.user.id);
@@ -169,6 +183,8 @@ export function AuthScreen() {
         conditions: d.conditions.trim(), experience: d.experience, runningAbility: d.runningAbility.trim(), units: 'metric',
       };
     }
+
+    if (isOffline()) return fail('You are offline. Signing in or creating an account needs internet this one time. After that the app works without it.');
 
     setBusy(true);
     try {

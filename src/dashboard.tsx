@@ -3,7 +3,7 @@ import { AuthProvider, AuthScreen, NewPasswordScreen, useAuth } from './auth';
 import { supabase } from './lib/supabase';
 import { AccountEditor } from './accountEditor';
 import { Bars, Line } from './charts';
-import { FIELDS, type FieldKey } from './measure';
+import { CLOUD_COLUMN as COLUMN, FIELDS, type FieldKey } from './measure';
 import { fmtPace, fmtTime } from './runs';
 import { formatRecord, type Metric } from './records';
 
@@ -11,10 +11,6 @@ import { formatRecord, type Metric } from './records';
 type Row = Record<string, any>;
 type Tab = 'running' | 'workouts' | 'progress' | 'body' | 'account';
 const TABS: [Tab, string][] = [['running', 'Running'], ['workouts', 'Workouts'], ['progress', 'Progress'], ['body', 'Body'], ['account', 'Account']];
-const COLUMN: Record<FieldKey, string> = {
-  weight: 'weight_kg', chest: 'chest_cm', waist: 'waist_cm', hip: 'hip_cm', arm: 'arm_cm',
-  forearm: 'forearm_cm', shoulder: 'shoulder_cm', neck: 'neck_cm', thigh: 'thigh_cm',
-};
 const sum = (rows: Row[], k: string) => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
 
 function DashView({ email }: { email: string }) {

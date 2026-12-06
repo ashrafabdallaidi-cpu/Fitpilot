@@ -12,6 +12,36 @@ export type Measurement = { date: string } & Partial<Record<FieldKey, number>>;
 
 export const measurements = () => load<Measurement[]>('measures', []);
 
+/** The column each measurement uses in the Supabase `body_measurements` table. */
+export const CLOUD_COLUMN: Record<FieldKey, string> = {
+  weight: 'weight_kg', chest: 'chest_cm', waist: 'waist_cm', hip: 'hip_cm', arm: 'arm_cm',
+  forearm: 'forearm_cm', shoulder: 'shoulder_cm', neck: 'neck_cm', thigh: 'thigh_cm',
+};
+
+/**
+ * Brings rows saved in Supabase onto the phone. A value already on the phone is kept (it may not be uploaded yet);
+ * the cloud only fills what the phone is missing. Nothing is ever removed. Returns true when something was added.
+ */
+export function mergeCloudMeasurements(rows: Record<string, unknown>[]): boolean {
+  const list = measurements();
+  let added = false;
+  for (const row of rows) {
+    const date = typeof row.measured_on === 'string' ? row.measured_on.slice(0, 10) : '';
+    if (!date) continue;
+    let entry = list.find((m) => m.date === date);
+    for (const [key] of FIELDS) {
+      const raw = row[CLOUD_COLUMN[key]];
+      if (raw === null || raw === undefined || raw === '') continue;
+      const n = Number(raw);
+      if (!Number.isFinite(n)) continue;
+      if (!entry) { entry = { date }; list.push(entry); }
+      if (entry[key] === undefined) { entry[key] = n; added = true; }
+    }
+  }
+  if (added) save('measures', list);
+  return added;
+}
+
 /** Merges into today's entry if one exists, so several measurements can be added through the day. */
 export function addMeasurement(values: Partial<Record<FieldKey, number>>): void {
   const list = measurements();

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { addFood, addWater, foods, proteinRange, totalsFor } from './nutrition';
+import { addFood, addWater, allFoods, customFoods, customId, forgetCustomFood, foods, proteinRange, saveCustomFood, totalsFor } from './nutrition';
 import { addMeasurement, change, measurements } from './measure';
 import { setsPerDay } from './report';
 import { isoToday } from './log';
@@ -46,5 +46,18 @@ describe('measurements', () => {
 describe('report', () => {
   it('returns 14 days of chart data', () => {
     expect(setsPerDay(['chest'])).toHaveLength(14);
+  });
+});
+
+describe('custom foods', () => {
+  it('are kept for next time and can be forgotten', () => {
+    expect(customId('Chapati & Tea!')).toBe('c-chapati-tea');
+    saveCustomFood({ id: customId('Mandazi'), name: 'Mandazi', portion: '1 piece', kcal: 180, protein: 3 });
+    saveCustomFood({ id: customId('Mandazi'), name: 'Mandazi', portion: '1 piece', kcal: 200, protein: 3 });
+    expect(customFoods()).toHaveLength(1);
+    expect(customFoods()[0].kcal).toBe(200);
+    expect(allFoods()).toHaveLength(foods.length + 1);
+    forgetCustomFood('c-mandazi');
+    expect(allFoods()).toHaveLength(foods.length);
   });
 });

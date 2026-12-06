@@ -18,6 +18,13 @@ const tabs = [
 function Shell() {
   const [active, setActive] = useState<(typeof tabs)[number]['id']>('home');
   const { View } = tabs.find((t) => t.id === active)!;
+  // When saved history is downloaded onto this phone, the open screen reloads so it shows it straight away
+  const [restored, setRestored] = useState(0);
+  useEffect(() => {
+    const bump = () => setRestored((n) => n + 1);
+    window.addEventListener('fp-restored', bump);
+    return () => window.removeEventListener('fp-restored', bump);
+  }, []);
   // The morning alarm has been removed. Cancel any that an earlier version left scheduled, so none ring.
   useEffect(() => { if (isNative) FitPilot.cancelAlarms().catch(() => undefined); }, []);
   useAutoSync();
@@ -27,7 +34,7 @@ function Shell() {
   return (
     <div className="app">
       <main className="screen" ref={screenRef}>
-        <View />
+        <View key={restored} />
       </main>
       <nav aria-label="Main">
         {tabs.map(({ id, label, Icon }) => (

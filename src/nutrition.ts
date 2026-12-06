@@ -20,6 +20,13 @@ export const foods: Food[] = [
   { id: 'groundnuts', name: 'Groundnuts', portion: 'small handful (30 g)', protein: 7.5, kcal: 170 },
 ];
 
+// Foods added with "Add your own food". They stay on the phone so they can be added again with one tap.
+export const customFoods = () => load<Food[]>('customFoods', []);
+export const allFoods = (): Food[] => [...foods, ...customFoods()];
+export const customId = (name: string) => `c-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+export const saveCustomFood = (f: Food) => save('customFoods', [...customFoods().filter((x) => x.id !== f.id), f]);
+export const forgetCustomFood = (id: string) => save('customFoods', customFoods().filter((x) => x.id !== id));
+
 export interface FoodEntry { uid?: string; id: number; date: string; foodId: string; name: string; portions: number; protein: number; kcal: number }
 export interface WaterEntry { uid?: string; at?: number; date: string; ml: number }
 export const WATER_GOAL_ML = 2500;
@@ -34,7 +41,12 @@ export function addFood(f: Food, portions: number): void {
   };
   save('food', [...foodLog(), entry]);
 }
-export const removeFood = (id: number) => save('food', foodLog().filter((e) => e.id !== id));
+export function removeFood(id: number): void {
+  const gone = foodLog().find((e) => e.id === id);
+  // A food that was already uploaded is also deleted in Supabase on the next sync. Otherwise it would come back when the history is restored.
+  if (gone?.uid) save('deletions', [...load<{ table: string; id: string }[]>('deletions', []), { table: 'nutrition_logs', id: gone.uid }]);
+  save('food', foodLog().filter((e) => e.id !== id));
+}
 export const addWater = (ml: number) => save('water', [...waterLog(), { date: isoToday(), ml, at: Date.now() }]);
 
 export function totalsFor(date: string) {

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { addFood, addWater, foodLog, foods, removeFood, totalsFor, WATER_GOAL_ML } from './nutrition';
+import { addFood, addWater, allFoods, customFoods, forgetCustomFood, foodLog, foods, removeFood, totalsFor, WATER_GOAL_ML } from './nutrition';
+import { CustomFood } from './customFood';
 import { isoToday } from './log';
 import { getProfile } from './data/profile';
 import { dailyLimit, proteinTarget } from './calories';
@@ -16,7 +17,7 @@ export function NutritionCard() {
   const profile = getProfile();
   const kg = profile.weightKg;
   const range = kg ? proteinTarget(kg, profile.goal) : null;
-  const food = foods.find((f) => f.id === foodId) ?? foods[0];
+  const food = allFoods().find((f) => f.id === foodId) ?? foods[0];
   const limit = dailyLimit(profile);
   const burnt = daySummary(today).burnedKcal;
   const after = t.kcal + Math.round(food.kcal * portions);
@@ -45,13 +46,20 @@ export function NutritionCard() {
       <label className="lbl" htmlFor="food">Add food</label>
       <select id="food" value={foodId} onChange={(e) => setFoodId(e.target.value)}>
         {foods.map((f) => <option key={f.id} value={f.id}>{f.name} ({f.portion})</option>)}
+        {customFoods().length > 0 && (
+          <optgroup label="My foods">
+            {customFoods().map((f) => <option key={f.id} value={f.id}>{f.name} ({f.portion})</option>)}
+          </optgroup>
+        )}
       </select>
+      {food.id.startsWith('c-') && <button className="mini" onClick={() => { forgetCustomFood(food.id); setFoodId(foods[0].id); refresh(); }}>Forget this food</button>}
       <p className="lbl">Portions</p>
       <div className="chips">
         {[0.5, 1, 1.5, 2].map((p) => <button key={p} className={`chip ${portions === p ? 'on' : ''}`} aria-pressed={portions === p} onClick={() => setPortions(p)}>{p}</button>)}
       </div>
       {limit !== null && after > limit && <p className="msg err" role="alert">Adding this puts you {after - limit} kcal over your limit.</p>}
       <button className="btn" onClick={() => { addFood(food, portions); refresh(); }}>Add {food.name}</button>
+      <CustomFood onAdded={refresh} />
       {entries.map((e) => (
         <div className="row" key={e.id}>
           <span>{e.name} × {e.portions}<br /><span className="dim">{e.protein} g protein · {e.kcal} kcal (estimate)</span></span>

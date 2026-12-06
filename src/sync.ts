@@ -4,10 +4,13 @@ import { foodLog, waterLog } from './nutrition';
 import { runLog } from './runs';
 import { workoutLog } from './workouts';
 import { measurements } from './measure';
+import { pullMeasurements } from './data/profileCloud';
+import { restoreOnce } from './restore';
 import { exercises } from './data/program';
 import { daySummary } from './report';
 import { personalRecords } from './records';
 import { load, save } from './store';
+import { isNetworkError, isOffline, liveSession } from './lib/network';
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -107,6 +110,11 @@ export async function syncAll(sb: SupabaseClient, userId: string): Promise<numbe
     mark(sets);
   }
 
+  // Foods removed on the phone are removed in Supabase too
+  const gone = load<{ table: string; id: string }[]>('deletions', []);
+  for (const g of gone) check((await sb.from(g.table).delete().eq('id', g.id).eq('user_id', userId)).error);
+  if (gone.length) save('deletions', load<{ table: string; id: string }[]>('deletions', []).filter((d) => !gone.some((g) => g.id === d.id)));
+
   const food = fresh(withUid('food', foodLog()));
   if (food.length) {
     check((await sb.from('nutrition_logs').upsert(food.map((f) => ({
@@ -139,10 +147,11 @@ export async function syncAll(sb: SupabaseClient, userId: string): Promise<numbe
     for (const c of chunks(rows, 200)) check((await sb.from('personal_records').insert(c)).error);
   }
 
-  // One row per day, replaced each time
-  const body = measurements();
-  if (body.length) {
-    check((await sb.from('body_measurements').upsert(body.map((m) => ({
+  // One row per day, replaced each time. A row is uploaded whole, so first take in anything Supabase holds that the
+  // phone lacks, otherwise a partly filled day would blank values saved earlier.
+  if (measurements().length) {
+    if (!(await pullMeasurements(sb, userId))) throw new Error('Could not read your saved measurements, so they were not uploaded.');
+    check((await sb.from('body_measurements').upsert(measurements().map((m) => ({
       user_id: userId, measured_on: m.date, weight_kg: m.weight ?? null, chest_cm: m.chest ?? null, waist_cm: m.waist ?? null,
       hip_cm: m.hip ?? null, arm_cm: m.arm ?? null, forearm_cm: m.forearm ?? null, shoulder_cm: m.shoulder ?? null,
       neck_cm: m.neck ?? null, thigh_cm: m.thigh ?? null,
@@ -169,12 +178,19 @@ export async function runSync(sb: SupabaseClient, userId: string): Promise<boole
   if (running) return false;
   running = true;
   try {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('Offline. Your data will upload when you are back online.');
+    // Offline is a normal state, not an error: everything stays on the phone and uploads by itself when it is back
+    if (isOffline()) { save('unreachable', true); return false; }
+    // The saved sign-in may have run out while offline. Wait until it can be renewed rather than sending anonymous requests.
+    if (!(await liveSession(sb))) { save('unreachable', true); return false; }
+    // First time on this phone: bring back the saved history before uploading, so nothing is built on an empty phone
+    const problem = await restoreOnce(sb, userId).catch(() => null);
     await syncAll(sb, userId);
     save('lastSync', Date.now());
-    save('syncError', '');
+    save('syncError', problem ?? '');
+    save('unreachable', false);
     return true;
   } catch (e) {
+    if (isNetworkError(e)) { save('unreachable', true); return false; } // no connection or too slow: try again later, quietly
     save('syncError', e instanceof Error ? e.message : 'Sync failed.');
     return false;
   } finally {

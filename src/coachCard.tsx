@@ -29,6 +29,7 @@ export function CoachCard() {
 
   const ask = async () => {
     if (q.trim().length < 2) return;
+    if (!navigator.onLine) { setAnswer(explainCoachFailure({ status: null, offline: true })); return; } // the coach needs internet; everything else works without it
     setBusy(true);
     setAnswer('');
     const { week } = programmeDay();

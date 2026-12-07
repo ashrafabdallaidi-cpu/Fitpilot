@@ -1,5 +1,3 @@
-import { load, save } from '../store';
-
 export type Group = 'chest' | 'core' | 'glutes' | 'biceps' | 'triceps' | 'forearms' | 'shoulders' | 'neck';
 export type Gear = 'none' | 'backpack' | 'jug' | 'chair' | 'towel' | 'stairs';
 export type Level = 1 | 2 | 3;
@@ -100,14 +98,3 @@ export function runIntervals(week: number) {
 }
 
 export const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-
-const localISO = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
-export function programmeDay(now = new Date()) {
-  const today = localISO(now);
-  const start = load<string>('start', today);
-  save('start', start);
-  const elapsed = Math.max(0, Math.round((Date.parse(today) - Date.parse(start)) / 864e5));
-  return { day: Math.min(elapsed, 83) + 1, week: Math.min(Math.floor(elapsed / 7) + 1, 12) };
-}

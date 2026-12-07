@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { mmss, phaseOf, plan, programmeDay, runIntervals, schedule } from './data/program';
+import { mmss, phaseOf, plan, runIntervals } from './data/program';
+import { PROGRAMME_DAYS, programmeNow } from './programme';
+import { getSchedule } from './planStore';
 import { ageOf, firstName, getProfile, missingFields } from './data/profile';
 import { CalorieCard } from './calorieCard';
 import { pending } from './sync';
@@ -49,9 +51,9 @@ const Soon = () => <span className="pill">Soon</span>;
 export function HomeScreen() {
   const [training, setTraining] = useState(false);
   const [running, setRunning] = useState(false);
-  const { day, week } = programmeDay();
+  const { covered, day, week, trainedToday } = programmeNow();
   const phase = phaseOf(week);
-  const today = schedule[new Date().getDay()];
+  const today = getSchedule()[new Date().getDay()];
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const items = plan(today, week);
@@ -68,9 +70,9 @@ export function HomeScreen() {
       <h1>{first ? `${hello}, ${first}` : hello}</h1>
       <p className="dim">Week {week} of 12 · {phase.name}</p>
       <div className="card hero">
-        <Ring value={day / 84} label={String(day)} sub="of 84 days" />
+        <Ring value={covered / PROGRAMME_DAYS} label={String(covered)} sub="days covered" />
         <div>
-          <p className="dim">Today</p>
+          <p className="dim">Day {day} today{trainedToday ? ' · covered' : ''}</p>
           <h2 style={{ margin: '2px 0 6px' }}>{today.title}</h2>
           <p className="dim">{today.run ? 'Run day' : items.length > 0 ? 'Strength day' : 'Rest day'}</p>
         </div>
@@ -98,7 +100,7 @@ export function HomeScreen() {
 }
 
 export function RunScreen() {
-  const { week } = programmeDay();
+  const { week } = programmeNow();
   return <RunTracker week={week} />;
 }
 

@@ -10,6 +10,7 @@ import { DEFAULT_LOGIN_DOMAIN, MIN_PASSWORD, loginEmail } from './lib/login';
 import { ACTIVITY, GOALS } from './calories';
 import { HEIGHT_RANGE, WEIGHT_RANGE, getProfile, inRange, parseNum, type Activity, type Experience, type Goal, type Profile, type Sex } from './data/profile';
 import { metaOf, pullProfile } from './data/profileCloud';
+import { syncPlan } from './data/planCloud';
 import { DobPicker, validDob } from './dobPicker';
 
 // The web dashboard returns to its own address; the Android app returns through its custom link
@@ -75,7 +76,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const user = session.user;
     let live = true;
     adoptPhone(user.id);
-    const pulling = pullProfile(sb, user).catch(() => undefined);
+    // The details first, then the weekly plan: both live on the account
+    const pulling = pullProfile(sb, user).catch(() => undefined).then(() => syncPlan(sb, user)).catch(() => undefined);
     void pulling.then(() => { if (live) window.dispatchEvent(new Event('fp-profile')); });
     // A phone that already has the person's details opens almost at once, and with no internet it does not wait at all.
     // Only a phone with no details yet waits for them.

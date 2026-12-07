@@ -1,4 +1,5 @@
-import { exercises, groupLabel, schedule, type Group } from './data/program';
+import { exercises, groupLabel, type Group } from './data/program';
+import { getSchedule } from './planStore';
 import { allSets, isoToday } from './log';
 
 // What the coach offers after a run. "Thighs" are the squat and lunge exercises, which live under the buttocks group.
@@ -16,7 +17,7 @@ export const labelOf = (g: Group) => CHOICES.find((c) => c.group === g)?.label ?
 
 /** Today's planned muscle group if there is one, otherwise the one trained least in the last week. */
 export function suggestion(dayIndex = new Date().getDay(), now = new Date()): { group: Group; reason: 'plan' | 'least' } {
-  const planned = schedule[dayIndex].groups.find((g) => CHOICES.some((c) => c.group === g && g !== 'neck'));
+  const planned = getSchedule()[dayIndex].groups.find((g) => CHOICES.some((c) => c.group === g && g !== 'neck'));
   if (planned) return { group: planned, reason: 'plan' };
   const since = new Date(now); since.setDate(since.getDate() - 7);
   const from = isoToday(since);

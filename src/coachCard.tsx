@@ -3,13 +3,14 @@ import { supabase } from './lib/supabase';
 import { useAuth } from './auth';
 import { ageOf, getProfile } from './data/profile';
 import { dailyLimit } from './calories';
-import { phaseOf, programmeDay } from './data/program';
-import { explainCoachFailure } from './coachErrors';
+import { phaseOf } from './data/program';
+import { programmeNow } from './programme';
+import { explainCoachFailure, fetchFailure } from './coachErrors';
 
 /** Works out why the coach function failed: no connection, not deployed, no key, or Google refusing. */
 async function describeFailure(error: unknown): Promise<string> {
-  const e = error as { name?: string; context?: Response } | null;
-  if (e?.name === 'FunctionsFetchError' || !navigator.onLine) return explainCoachFailure({ status: null, offline: true });
+  const e = error as { name?: string; message?: string; context?: Response } | null;
+  if (e?.name === 'FunctionsFetchError' || !navigator.onLine) return explainCoachFailure(fetchFailure(e, navigator.onLine));
   if (e?.name === 'FunctionsHttpError' && e.context) {
     let body: { error?: string; upstream?: number } = {};
     try { body = await e.context.json(); } catch { /* the reply was not JSON */ }
@@ -32,7 +33,7 @@ export function CoachCard() {
     if (!navigator.onLine) { setAnswer(explainCoachFailure({ status: null, offline: true })); return; } // the coach needs internet; everything else works without it
     setBusy(true);
     setAnswer('');
-    const { week } = programmeDay();
+    const { week } = programmeNow();
     const me = getProfile();
     const age = ageOf(me);
     const limit = dailyLimit(me);

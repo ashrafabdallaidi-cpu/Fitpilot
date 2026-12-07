@@ -1,5 +1,9 @@
 import { useState } from 'react';
-import { exercises, gearLabel, groupLabel, phaseOf, phases, programmeDay, schedule, type Exercise, type Group } from './data/program';
+import { exercises, gearLabel, groupLabel, phaseOf, phases, type Exercise, type Group } from './data/program';
+import { programmeNow } from './programme';
+import { WEEK_ORDER, backToBack, getSchedule } from './planStore';
+import { PlanEditor } from './planEditor';
+import { useProfileRevision } from './useProfile';
 import { howTo } from './data/instructions';
 import { ExerciseDiagram } from './diagram';
 import { Bars, Line } from './charts';
@@ -66,7 +70,11 @@ export function WorkoutsView() {
   const [diagrams, setDiagrams] = useState(() => load('showDiagrams', true));
   const [armGroup, setArmGroup] = useState<'all' | Group>('all');
   const [field, setField] = useState<FieldKey>('arm');
-  const { week } = programmeDay();
+  const { week } = programmeNow();
+  const [editingPlan, setEditingPlan] = useState(false);
+  const [planMsg, setPlanMsg] = useState('');
+  useProfileRevision(); // a plan loaded from the account shows up
+  const schedule = getSchedule();
   const [coaching, setCoaching] = useState<{ title: string; steps: Step[] } | null>(null);
   const upperGroups = armGroup === 'all' ? UPPER : [armGroup];
   const ch = change(field);
@@ -112,16 +120,26 @@ export function WorkoutsView() {
               <p className="dim">{p.id === 1 ? 2 : 3} sets per exercise · movements up to {LEVEL[p.levelCap].toLowerCase()} level</p>
             </div>
           ))}
-          <h2>Every week</h2>
-          <div className="card">
-            {[1, 2, 3, 4, 5, 6, 0].map((i) => (
-              <div className="row" key={i}>
-                <span>{DAYS[i]}<br /><span className="dim">{schedule[i].groups.map((g) => groupLabel[g]).join(', ') || (schedule[i].run ? 'Running' : 'Rest and stretch')}</span></span>
-                <b>{schedule[i].title}</b>
-              </div>
-            ))}
+          <div className="xhead">
+            <h2>Every week</h2>
+            {!editingPlan && <button className="mini" onClick={() => { setPlanMsg(''); setEditingPlan(true); }}>Edit plan</button>}
           </div>
-          <p className="dim">Heavier work never lands on the same muscle group two days in a row.</p>
+          {editingPlan ? (
+            <PlanEditor onDone={(m) => { setEditingPlan(false); setPlanMsg(m); }} />
+          ) : (
+            <>
+              <div className="card">
+                {WEEK_ORDER.map((i) => (
+                  <div className="row" key={i}>
+                    <span>{DAYS[i]}<br /><span className="dim">{[schedule[i].run ? 'Running' : '', ...schedule[i].groups.map((g) => groupLabel[g])].filter(Boolean).join(', ') || 'Rest and stretch'}</span></span>
+                    <b>{schedule[i].title}</b>
+                  </div>
+                ))}
+              </div>
+              {planMsg && <p className="msg ok" role="status">{planMsg}</p>}
+              <p className="dim">{backToBack(schedule).length === 0 ? 'Heavier work never lands on the same muscle group two days in a row.' : 'Some muscle groups are planned on back-to-back days. Muscles recover best with a day between.'}</p>
+            </>
+          )}
         </>
       )}
 

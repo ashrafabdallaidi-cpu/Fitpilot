@@ -27,9 +27,39 @@ describe('exercise diagrams', () => {
     }
   });
   it('give every new gym and extra exercise a diagram', () => {
-    const added = ['db-goblet-squat', 'incline-db-press', 'db-bench-press', 'lat-pulldown', 'seated-cable-row', 'db-shoulder-press', 'side-plank',
+    const added = ['db-goblet-squat', 'incline-db-press', 'db-bench-press', 'lat-pulldown', 'seated-cable-row', 'db-shoulder-press', 'side-plank', 'wall-pushup',
       'db-curl', 'triceps-pushdown', 'leg-press', 'romanian-deadlift', 'pull-up', 'db-row', 'superman', 'bird-dog', 'backpack-row', 'wall-sit'];
     for (const id of added) expect(DIAGRAM[id], id).toBeDefined();
+  });
+  it('draw plank, side plank and wall push-up properly', () => {
+    for (const id of ['plank', 'side-plank', 'wall-pushup']) {
+      expect(exercises.some((e) => e.id === id), id).toBe(true);
+      expect(DIAGRAM[id], id).toBeDefined();
+    }
+    // Wall push-up: the hands stay on the wall in both positions and the shoulders move toward it.
+    const w = POSES[DIAGRAM['wall-pushup'].t];
+    const wall = w.lines![0][0];
+    expect(w.b).toBeDefined();
+    for (const p of [w.a, w.b!]) {
+      expect(Math.abs(p[12] - wall)).toBeLessThanOrEqual(4);
+      expect(p[8]).toBe(w.a[8]); // feet do not move
+      expect(p[9]).toBe(w.a[9]);
+    }
+    expect(w.b![2]).toBeGreaterThan(w.a[2]);
+    // Side plank: hips rise between the two positions, and the feet and the supporting forearm rest on the floor in both.
+    const s = POSES[DIAGRAM['side-plank'].t];
+    expect(DIAGRAM['side-plank'].front).toBe(true);
+    expect(s.b).toBeDefined();
+    expect(s.b![5]).toBeLessThan(s.a[5]);
+    for (const q of [s.a, s.b!]) {
+      expect(q[9]).toBe(128); // ankle
+      expect(q[11]).toBe(128); // elbow
+    }
+    // Plank: a single held position, with the feet and the forearm both on the floor.
+    const p = POSES[DIAGRAM['plank'].t];
+    expect(p.b).toBeUndefined();
+    expect(p.a[9]).toBe(128);
+    expect(p.a[11]).toBe(128);
   });
   it('keep equipment lines and labels inside the picture', () => {
     for (const t of Object.values(POSES)) {

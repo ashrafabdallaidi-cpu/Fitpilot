@@ -60,7 +60,7 @@ export function ExerciseDiagram({ id }: { id: string }) {
         <Figure t={t} pose={t.a} title={t.b ? `Start: ${t.start}` : t.start} weight={d.weight} bag={d.bag} extra={t.la} />
         {t.b && <Figure t={t} pose={t.b} other={t.a} title={`Finish: ${t.end}`} weight={d.weight} bag={d.bag} extra={t.lb} />}
       </div>
-      <figcaption className="dim">Side view. {t.cue}{d.approx ? ` ${d.approx}` : ''}</figcaption>
+      <figcaption className="dim">{d.front ? 'Front view.' : 'Side view.'} {t.cue}{d.approx ? ` ${d.approx}` : ''}</figcaption>
     </figure>
   );
 }

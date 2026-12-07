@@ -8,7 +8,7 @@ export interface Template {
   la?: Line[]; lb?: Line[]; // equipment that differs between the start and the finish: cables, plates
   lab?: [number, number]; // where the muscle label goes, when the default spot is crowded
 }
-export interface DiagramSpec { t: string; weight?: boolean; bag?: 'torso' | 'hip'; approx?: string }
+export interface DiagramSpec { t: string; weight?: boolean; bag?: 'torso' | 'hip'; approx?: string; front?: boolean } // front: drawn from the front, not the side
 
 export const POSES: Record<string, Template> = {
  "pushup": {

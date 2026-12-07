@@ -61,3 +61,12 @@ export function saveRun(r: Omit<RunLog, 'id' | 'date'>): RunLog {
   save('runs', [...list, rec]);
   return rec;
 }
+
+export const RUN_PREFS_VERSION = 2;
+/**
+ * Saved run settings. Before version 2 guided intervals were on for everyone, so a steady run was interrupted with
+ * "jog" and "walk to recover" calls. Phones with older settings get them switched off once; they can turn them back on.
+ */
+export function migrateRunPrefs<T extends { guided: boolean }>(saved: Partial<T>, version: number, defaults: T): T {
+  return { ...defaults, ...saved, ...(version < RUN_PREFS_VERSION ? { guided: false } : {}) };
+}

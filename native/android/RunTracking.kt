@@ -90,6 +90,8 @@ class RunService : Service(), LocationListener {
     private var lastState = ""
     private var streak = 0
     private var lastCoachSec = 0L
+    private var alerted = "" // "fast" or "slow" while a pace warning is standing, "" when on pace
+    private var alertedAt = 0L
     private var lastPhase = -1
     private var lastCountSec = -1
     private var nextKm = 1
@@ -128,7 +130,7 @@ class RunService : Service(), LocationListener {
         cfg = c
         phases = c.optJSONArray("phases") ?: JSONArray()
         RunState.reset(c.optString("mode", "run"))
-        lastAnnounceRt = 0L; lastState = ""; streak = 0; lastCoachSec = 0L; lastPhase = -1; lastCountSec = -1; nextKm = 1
+        lastAnnounceRt = 0L; lastState = ""; streak = 0; lastCoachSec = 0L; alerted = ""; alertedAt = 0L; lastPhase = -1; lastCountSec = -1; nextKm = 1
         warnedNear = false; warnedDone = false
         voice = Voice(this, AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
         val n = notification("Starting")
@@ -250,7 +252,10 @@ class RunService : Service(), LocationListener {
         }
     }
 
-    /** Pace feedback: needs good GPS, real running speed, two checks in a row, and spacing between messages. */
+    /**
+     * Pace feedback for a steady run. Silent while the pace is on target. It speaks once when the pace drifts too fast or too slow
+     * (needs good GPS, real running speed and two checks in a row), once more if still off pace after 3 minutes, and once when back on target.
+     */
     private fun coach(now: Long) {
         if (RunState.mode != "run" || !cfg.optBoolean("coach", true)) return
         val target = cfg.optInt("targetPaceSec", 0)
@@ -265,12 +270,14 @@ class RunService : Service(), LocationListener {
         streak = if (state == lastState) streak + 1 else 1
         lastState = state
         if (streak < 2) return
-        val gap = now - lastAnnounceRt
-        val msg = when (state) {
-            "fast" -> if (gap > 60_000) "You're speeding up. Reduce your speed slightly." else null
-            "slow" -> if (gap > 60_000) "Your pace has dropped. Increase your speed gently if comfortable." else null
-            else -> if (gap > 120_000) "Excellent! You're maintaining your target pace." else null
+        val quiet = now - lastAnnounceRt > 15_000 // never talk over a kilometre call or another message
+        val msg = when {
+            state == "ok" -> if (alerted.isNotEmpty() && quiet) "Back on target pace." else null
+            state != alerted || now - alertedAt > 180_000 ->
+                if (quiet) (if (state == "fast") "You're speeding up. Reduce your speed slightly." else "Your pace has dropped. Increase your speed gently if comfortable.") else null
+            else -> null
         } ?: return
+        if (state == "ok") alerted = "" else { alerted = state; alertedAt = now }
         say(msg)
     }
 

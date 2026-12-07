@@ -43,7 +43,7 @@ export function CoachCard() {
       limit ? `daily calorie limit ${limit} kcal` : '',
     ].filter(Boolean).join(', ');
     const notes = shareNotes && me.conditions.trim() ? ` Health notes from the user: ${me.conditions.trim().slice(0, 150)}.` : '';
-    const context = `${facts}. Home equipment only.${notes}`.slice(0, 400); // the function reads at most 400 characters
+    const context = `${facts}. Trains at home or at a gym.${notes}`.slice(0, 400); // the function reads at most 400 characters
     const { data, error } = await sb.functions.invoke('coach', { body: { question: q.trim(), context } });
     if (error) {
       setAnswer(await describeFailure(error));

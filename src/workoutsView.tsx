@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { exercises, gearLabel, groupLabel, phaseOf, phases, type Exercise, type Group } from './data/program';
+import { Search, X } from 'lucide-react';
+import { exercises, gearLabel, groupLabel, isGym, phaseOf, phases, type Exercise, type Group } from './data/program';
+import { searchExercises, type Place } from './exerciseSearch';
 import { programmeNow } from './programme';
 import { WEEK_ORDER, backToBack, getSchedule } from './planStore';
 import { PlanEditor } from './planEditor';
@@ -21,9 +23,10 @@ const LEVEL = ['', 'Beginner', 'Intermediate', 'Advanced'];
 const GROUPS = Object.keys(groupLabel) as Group[];
 const UPPER: Group[] = ['biceps', 'triceps', 'forearms', 'shoulders', 'neck'];
 const ARM_FIELDS: FieldKey[] = ['arm', 'forearm', 'shoulder', 'neck'];
+const PLACES: [Place, string][] = [['all', 'All'], ['home', 'Home'], ['gym', 'Gym']];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-function Card({ e, diagrams, week, onCoach }: { e: Exercise; diagrams: boolean; week: number; onCoach: (e: Exercise) => void }) {
+function Card({ e, diagrams, week, onCoach, showGroup }: { e: Exercise; diagrams: boolean; week: number; onCoach: (e: Exercise) => void; showGroup?: boolean }) {
   const h = howTo[e.id];
   const steps = h ? h[0].split(/(?<=[.!?])\s+/) : [];
   const [done, setDone] = useState(() => isDoneToday(e.id));
@@ -43,7 +46,7 @@ function Card({ e, diagrams, week, onCoach }: { e: Exercise; diagrams: boolean; 
   };
   return (
     <article className="xcard">
-      <p className="xmeta">{LEVEL[e.level]} · {gearLabel[e.gear]}</p>
+      <p className="xmeta">{LEVEL[e.level]} · {gearLabel[e.gear]}{showGroup ? ` · ${groupLabel[e.group]}` : ''}</p>
       <div className="xhead"><h3>{e.name}</h3><span className="tag">{e.sets}</span></div>
       {diagrams && <ExerciseDiagram id={e.id} />}
       <ol>{steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
@@ -67,6 +70,8 @@ function Card({ e, diagrams, week, onCoach }: { e: Exercise; diagrams: boolean; 
 export function WorkoutsView() {
   const [tab, setTab] = useState<Tab>('library');
   const [group, setGroup] = useState<Group>('chest');
+  const [query, setQuery] = useState('');
+  const [place, setPlace] = useState<Place>('all');
   const [diagrams, setDiagrams] = useState(() => load('showDiagrams', true));
   const [armGroup, setArmGroup] = useState<'all' | Group>('all');
   const [field, setField] = useState<FieldKey>('arm');
@@ -84,29 +89,38 @@ export function WorkoutsView() {
     return !!ex && UPPER.includes(ex.group);
   });
 
+  const searching = query.trim().length > 0;
+  const shown = searching ? searchExercises(query, place) : exercises.filter((e) => e.group === group && (place === 'all' || (place === 'gym') === isGym(e)));
+  const coach = (x: Exercise) => setCoaching({ title: x.name, steps: buildExerciseSteps(x, week) });
+
   if (coaching) return <SessionRunner title={coaching.title} steps={coaching.steps} onClose={() => setCoaching(null)} />;
 
   return (
     <>
       <h1>Workouts</h1>
-      <p className="dim">Home only. Bodyweight, a loaded backpack, water jugs, a chair and a towel.</p>
+      <p className="dim">At home or the gym. Bodyweight, a loaded backpack, water jugs, a chair and a towel, or dumbbells, a bench, cables and machines.</p>
       <div className="tabs3" role="tablist">
         {TABS.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{label}</button>)}
       </div>
 
       {tab === 'library' && (
         <>
+          {!searching && (
+            <div className="chips">
+              {GROUPS.map((g) => <button key={g} className={`chip ${group === g ? 'on' : ''}`} aria-pressed={group === g} onClick={() => setGroup(g)}>{groupLabel[g]}</button>)}
+            </div>
+          )}
           <div className="chips">
-            {GROUPS.map((g) => <button key={g} className={`chip ${group === g ? 'on' : ''}`} aria-pressed={group === g} onClick={() => setGroup(g)}>{groupLabel[g]}</button>)}
+            {PLACES.map(([id, label]) => <button key={id} className={`chip ${place === id ? 'on' : ''}`} aria-pressed={place === id} onClick={() => setPlace(id)}>{label}</button>)}
             <button className={`chip ${diagrams ? 'on' : ''}`} aria-pressed={diagrams} onClick={() => { setDiagrams(!diagrams); save('showDiagrams', !diagrams); }}>Diagrams</button>
           </div>
-          {group === 'neck' && (
+          {!searching && group === 'neck' && (
             <p className="msg err" role="note">Neck safety: only gentle holds and posture work. Never neck bridges or heavy neck loading. Stop and see a clinician for pain, dizziness, tingling or numbness.</p>
           )}
+          {searching && <p className="dim" role="status" style={{ marginTop: 12 }}>{shown.length === 0 ? `Nothing matches “${query.trim()}”. Try a muscle (back, legs, abs), equipment (dumbbell, cable) or “gym”.` : `${shown.length} ${shown.length === 1 ? 'exercise' : 'exercises'} for “${query.trim()}”`}</p>}
+          {!searching && shown.length === 0 && <p className="dim" style={{ marginTop: 12 }}>No {place} exercises for {groupLabel[group].toLowerCase()} yet. Choose All to see the rest.</p>}
           <div className="xgrid">
-            {exercises.filter((e) => e.group === group).map((e) => (
-              <Card key={e.id} e={e} diagrams={diagrams} week={week} onCoach={(x) => setCoaching({ title: x.name, steps: buildExerciseSteps(x, week) })} />
-            ))}
+            {shown.map((e) => <Card key={e.id} e={e} diagrams={diagrams} week={week} onCoach={coach} showGroup={searching} />)}
           </div>
         </>
       )}
@@ -170,6 +184,18 @@ export function WorkoutsView() {
           </div>
         </>
       )}
+
+      <div className="sbar-gap" aria-hidden="true" />
+      <div className="sbar" role="search">
+        <Search size={18} aria-hidden="true" />
+        <input
+          type="search" inputMode="search" enterKeyHint="search" autoComplete="off" autoCorrect="off" spellCheck={false}
+          value={query} placeholder="Search exercises, muscles, gym" aria-label="Search exercises"
+          onChange={(ev) => { setQuery(ev.target.value); if (ev.target.value.trim()) setTab('library'); }}
+          onKeyDown={(ev) => { if (ev.key === 'Enter') ev.currentTarget.blur(); }}
+        />
+        {query && <button className="sclear" aria-label="Clear search" onClick={() => setQuery('')}><X size={16} /></button>}
+      </div>
     </>
   );
 }

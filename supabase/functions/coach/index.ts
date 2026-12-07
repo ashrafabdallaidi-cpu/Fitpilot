@@ -7,7 +7,7 @@ const cors = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
-const SYSTEM = `You are FITPILOT, a friendly home-workout coach for someone training with no gym equipment: bodyweight, a loaded backpack, water jugs, a chair and a towel. Give short, practical answers under 150 words. Never diagnose medical conditions, and never push aggressive weight loss or sharp calorie cuts. For pain, injury, neck or chest concerns, or any health question, suggest seeing a clinician. Never recommend neck bridges or heavy neck loading.`;
+const SYSTEM = `You are FITPILOT, a friendly workout coach. The person trains at home with bodyweight, a loaded backpack, water jugs, a chair and a towel, or at a gym with dumbbells, a bench, cables and machines. Give short, practical answers under 150 words. Never diagnose medical conditions, and never push aggressive weight loss or sharp calorie cuts. For pain, injury, neck or chest concerns, or any health question, suggest seeing a clinician. Never recommend neck bridges or heavy neck loading.`;
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, 'content-type': 'application/json' } });

@@ -1,9 +1,9 @@
-export type Group = 'chest' | 'core' | 'glutes' | 'biceps' | 'triceps' | 'forearms' | 'shoulders' | 'neck';
-export type Gear = 'none' | 'backpack' | 'jug' | 'chair' | 'towel' | 'stairs';
+export type Group = 'chest' | 'back' | 'core' | 'glutes' | 'biceps' | 'triceps' | 'forearms' | 'shoulders' | 'neck';
+export type Gear = 'none' | 'backpack' | 'jug' | 'chair' | 'towel' | 'stairs' | 'dumbbell' | 'bench' | 'cable' | 'machine' | 'bar';
 export type Level = 1 | 2 | 3;
 export interface Exercise { id: string; name: string; group: Group; gear: Gear; level: Level; sets: string; rest: number }
 
-// Home only: no gym equipment anywhere in this app.
+// Home exercises need no gym. Gym exercises (dumbbells, bench, cables, machines, a bar) are in the library and can be coached, but the built-in plan only uses home ones.
 export const gearLabel: Record<Gear, string> = {
   none: 'Bodyweight',
   backpack: 'Loaded backpack (books, sand or water bottles)',
@@ -11,10 +11,18 @@ export const gearLabel: Record<Gear, string> = {
   chair: 'Sturdy chair or sofa edge',
   towel: 'Towel',
   stairs: 'Stairs or a sturdy step',
+  dumbbell: 'Gym: dumbbells',
+  bench: 'Gym: dumbbells and a bench',
+  cable: 'Gym: cable machine',
+  machine: 'Gym: machine',
+  bar: 'Gym: pull-up bar',
 };
 
+export const GYM_GEAR: Gear[] = ['dumbbell', 'bench', 'cable', 'machine', 'bar'];
+export const isGym = (e: { gear: Gear }): boolean => GYM_GEAR.includes(e.gear);
+
 export const groupLabel: Record<Group, string> = {
-  chest: 'Chest', core: 'Abdomen and core', glutes: 'Buttocks', biceps: 'Biceps',
+  chest: 'Chest', back: 'Back', core: 'Abdomen and core', glutes: 'Buttocks', biceps: 'Biceps',
   triceps: 'Triceps', forearms: 'Forearms', shoulders: 'Shoulders', neck: 'Neck',
 };
 
@@ -60,6 +68,25 @@ const rows: Row[] = [
   ['neck-flexion', 'Neck flexion hold (light hand pressure)', 'neck', 'none', 1, '2 × 10 s, gentle', 30],
   ['neck-extension', 'Neck extension hold (light hand pressure)', 'neck', 'none', 1, '2 × 10 s, gentle', 30],
   ['neck-side', 'Side neck hold (light hand pressure)', 'neck', 'none', 1, '2 × 10 s per side', 30],
+  // Gym exercises
+  ['db-goblet-squat', 'Goblet squat (dumbbell)', 'glutes', 'dumbbell', 2, '3 × 12–15', 75],
+  ['leg-press', 'Leg press', 'glutes', 'machine', 1, '3 × 10–15', 90],
+  ['romanian-deadlift', 'Romanian deadlift (dumbbells)', 'glutes', 'dumbbell', 2, '3 × 8–12', 90],
+  ['incline-db-press', 'Incline dumbbell press', 'chest', 'bench', 2, '3 × 10–12', 90],
+  ['db-bench-press', 'Dumbbell bench press', 'chest', 'bench', 2, '3 × 8–12', 90],
+  ['lat-pulldown', 'Lat pulldown', 'back', 'machine', 1, '3 × 10–12', 75],
+  ['seated-cable-row', 'Seated cable row', 'back', 'cable', 1, '3 × 10–12', 75],
+  ['db-row', 'One-arm dumbbell row', 'back', 'dumbbell', 2, '3 × 8–12 per arm', 60],
+  ['pull-up', 'Pull-up', 'back', 'bar', 3, '3 × 4–8', 90],
+  ['db-shoulder-press', 'Seated dumbbell shoulder press', 'shoulders', 'bench', 2, '3 × 10–12', 75],
+  ['db-curl', 'Dumbbell curl', 'biceps', 'dumbbell', 1, '3 × 10–12', 60],
+  ['triceps-pushdown', 'Triceps pushdown (cable)', 'triceps', 'cable', 1, '3 × 10–15', 60],
+  ['side-plank', 'Side plank', 'core', 'none', 2, '3 × 30–45 s per side', 45],
+  // Back and leg exercises that need no gym
+  ['superman', 'Superman', 'back', 'none', 1, '3 × 10–12', 45],
+  ['bird-dog', 'Bird dog', 'back', 'none', 1, '3 × 8 per side', 45],
+  ['backpack-row', 'Backpack bent-over row', 'back', 'backpack', 1, '3 × 10–12', 60],
+  ['wall-sit', 'Wall sit', 'glutes', 'none', 1, '3 × 20–40 s', 45],
 ];
 export const exercises: Exercise[] = rows.map(([id, name, group, gear, level, sets, rest]) => ({ id, name, group, gear, level, sets, rest }));
 
@@ -86,7 +113,7 @@ export function plan(day: Day, week: number, perGroup = 2) {
   const cap = phaseOf(week).levelCap;
   return day.groups.map((group) => ({
     group,
-    items: exercises.filter((e) => e.group === group && e.level <= cap).sort((a, b) => b.level - a.level).slice(0, perGroup),
+    items: exercises.filter((e) => e.group === group && e.level <= cap && !isGym(e)).sort((a, b) => b.level - a.level).slice(0, perGroup),
   }));
 }
 

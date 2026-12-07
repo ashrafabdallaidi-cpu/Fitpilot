@@ -3,14 +3,14 @@ import { FitPilot, isNative, type RunSnapshot } from './native';
 import { COACH } from './coach';
 import { NextWorkout } from './nextWorkout';
 import { syncNow } from './syncNow';
-import { buildPhases, fmtPace, fmtTime, kcalFor, parsePace, runLog, saveRun, thin } from './runs';
+import { RUN_PREFS_VERSION, buildPhases, fmtPace, fmtTime, kcalFor, migrateRunPrefs, parsePace, runLog, saveRun, thin } from './runs';
 import { runIntervals, mmss } from './data/program';
 import { load, save } from './store';
 import { getProfile } from './data/profile';
 
 type Prefs = { mode: 'run' | 'walk'; target: string; targetKm: string; coach: boolean; guided: boolean };
 const GOAL_CHOICES = [1, 2, 3, 5];
-const DEFAULT_PREFS: Prefs = { mode: 'run', target: '7:30', targetKm: '2', coach: true, guided: true };
+const DEFAULT_PREFS: Prefs = { mode: 'run', target: '7:30', targetKm: '2', coach: true, guided: false };
 
 /** The distance goal in km, or 0 when the box is empty or not a sensible number. */
 const goalKm = (s: string): number => { const n = Number(s.replace(',', '.')); return n > 0 && n <= 100 ? n : 0; };
@@ -32,7 +32,7 @@ function Route({ pts }: { pts: [number, number][] }) {
 }
 
 export function RunTracker({ week, onClose }: { week: number; onClose?: () => void }) {
-  const [p, setP] = useState<Prefs>(() => ({ ...DEFAULT_PREFS, ...load<Partial<Prefs>>('runPrefs', {}) }));
+  const [p, setP] = useState<Prefs>(() => migrateRunPrefs(load<Partial<Prefs>>('runPrefs', {}), load<number>('runPrefsV', 1), DEFAULT_PREFS));
   const [snap, setSnap] = useState<RunSnapshot | null>(null);
   const [route, setRoute] = useState<[number, number][]>([]);
   const [msg, setMsg] = useState('');
@@ -48,7 +48,7 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
   const kcalOf = (mode: 'run' | 'walk', km: number) => (kg ? kcalFor(mode, km, kg) : 0);
   const kcalText = (mode: 'run' | 'walk', km: number) => (kg ? String(kcalFor(mode, km, kg)) : 'Add your weight on Profile');
 
-  useEffect(() => { save('runPrefs', p); }, [p]);
+  useEffect(() => { save('runPrefs', p); save('runPrefsV', RUN_PREFS_VERSION); }, [p]);
 
   // Poll the native service once a second. It keeps running with the screen locked; this only draws it.
   useEffect(() => {
@@ -167,6 +167,7 @@ export function RunTracker({ week, onClose }: { week: number; onClose?: () => vo
                 <button className={`chip ${p.guided ? 'on' : ''}`} aria-pressed={p.guided} onClick={() => setP({ ...p, guided: !p.guided })}>Guided intervals</button>
                 <button className={`chip ${p.coach ? 'on' : ''}`} aria-pressed={p.coach} onClick={() => setP({ ...p, coach: !p.coach })}>Pace coaching</button>
               </div>
+              {!p.guided && <p className="dim" style={{ marginTop: 10 }}>{p.coach ? 'Steady run: the coach speaks only when your pace drifts from the target and at every finished kilometre.' : 'Steady run: the coach speaks only at every finished kilometre.'} It also tells you when you are nearly at your goal.</p>}
               {p.guided && <p className="dim" style={{ marginTop: 10 }}>Week {week}: 5 min warm-up walk, {iv.rounds} rounds of jog {mmss(iv.jog)} and walk {mmss(iv.walk)}, 5 min cool-down.</p>}
               <label className="lbl" htmlFor="tp">Target pace (min:sec per km)</label>
               <input id="tp" inputMode="numeric" placeholder="7:30" value={p.target} onChange={(e) => setP({ ...p, target: e.target.value })} />

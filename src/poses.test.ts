@@ -26,4 +26,18 @@ describe('exercise diagrams', () => {
       if (t.b) expect(t.key).toBeDefined();
     }
   });
+  it('give every new gym and extra exercise a diagram', () => {
+    const added = ['db-goblet-squat', 'incline-db-press', 'db-bench-press', 'lat-pulldown', 'seated-cable-row', 'db-shoulder-press', 'side-plank',
+      'db-curl', 'triceps-pushdown', 'leg-press', 'romanian-deadlift', 'pull-up', 'db-row', 'superman', 'bird-dog', 'backpack-row', 'wall-sit'];
+    for (const id of added) expect(DIAGRAM[id], id).toBeDefined();
+  });
+  it('keep equipment lines and labels inside the picture', () => {
+    for (const t of Object.values(POSES)) {
+      for (const l of [...(t.lines ?? []), ...(t.la ?? []), ...(t.lb ?? [])]) {
+        expect(l).toHaveLength(4);
+        for (const n of l) expect(Number.isFinite(n)).toBe(true);
+      }
+      if (t.lab) { expect(t.lab[0]).toBeGreaterThanOrEqual(0); expect(t.lab[0]).toBeLessThanOrEqual(150); }
+    }
+  });
 });

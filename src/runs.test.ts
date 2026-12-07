@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { buildPhases, fmtPace, fmtTime, kcalFor, parsePace, saveRun, runLog, thin } from './runs';
+import { RUN_PREFS_VERSION, buildPhases, fmtPace, fmtTime, kcalFor, migrateRunPrefs, parsePace, saveRun, runLog, thin } from './runs';
 import { kmPerDay } from './report';
 
 beforeEach(() => {
@@ -45,5 +45,18 @@ describe('run log', () => {
     expect(runLog()).toHaveLength(1);
     const today = kmPerDay()[13];
     expect(today.value).toBe(2.5);
+  });
+});
+
+describe('run settings', () => {
+  const defaults = { mode: 'run', coach: true, guided: false };
+  it('starts with guided intervals off', () => {
+    expect(migrateRunPrefs({}, RUN_PREFS_VERSION, defaults).guided).toBe(false);
+  });
+  it('switches guided intervals off once on a phone that saved them on', () => {
+    expect(migrateRunPrefs({ guided: true, coach: false }, 1, defaults)).toEqual({ mode: 'run', coach: false, guided: false });
+  });
+  it('respects the choice once it was made on the current version', () => {
+    expect(migrateRunPrefs({ guided: true }, RUN_PREFS_VERSION, defaults).guided).toBe(true);
   });
 });

@@ -1,7 +1,12 @@
 // Generated: side-view stick-figure diagrams. Joints in order: head, shoulder, hip, knee, ankle, elbow, wrist, then optionally knee2, ankle2.
+import { EXTRA_DIAGRAM, EXTRA_POSES } from './posesExtra';
+export type Line = [number, number, number, number];
 export interface Template {
   a: number[]; b?: number[]; key?: number; hl: number; muscle: string; start: string; end: string; cue: string;
   rects?: [number, number, number, number][];
+  lines?: Line[]; // fixed equipment drawn in both poses: bench, pad, bar
+  la?: Line[]; lb?: Line[]; // equipment that differs between the start and the finish: cables, plates
+  lab?: [number, number]; // where the muscle label goes, when the default spot is crowded
 }
 export interface DiagramSpec { t: string; weight?: boolean; bag?: 'torso' | 'hip'; approx?: string }
 
@@ -877,3 +882,7 @@ export const DIAGRAM: Record<string, DiagramSpec> = {
   "approx": "Your palm is on your forehead."
  }
 };
+
+// Gym and extra exercises live in their own file.
+Object.assign(POSES, EXTRA_POSES);
+Object.assign(DIAGRAM, EXTRA_DIAGRAM);

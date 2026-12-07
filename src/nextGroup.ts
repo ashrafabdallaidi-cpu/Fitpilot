@@ -5,6 +5,7 @@ import { allSets, isoToday } from './log';
 // What the coach offers after a run. "Thighs" are the squat and lunge exercises, which live under the buttocks group.
 export const CHOICES: { group: Group; label: string }[] = [
   { group: 'chest', label: 'Chest' },
+  { group: 'back', label: 'Back' },
   { group: 'core', label: 'Stomach and core' },
   { group: 'glutes', label: 'Thighs and glutes' },
   { group: 'biceps', label: 'Biceps' },

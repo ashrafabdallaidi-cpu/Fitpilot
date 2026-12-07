@@ -10,6 +10,7 @@ import { Bars, Line } from './charts';
 
 const STRENGTH: { id: string; label: string; groups: Group[] }[] = [
   { id: 'chest', label: 'Chest', groups: ['chest'] },
+  { id: 'back', label: 'Back', groups: ['back'] },
   { id: 'arms', label: 'Arms', groups: ['biceps', 'triceps'] },
   { id: 'forearms', label: 'Forearms', groups: ['forearms'] },
   { id: 'shoulders', label: 'Shoulders', groups: ['shoulders'] },

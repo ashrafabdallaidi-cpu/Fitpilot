@@ -3,7 +3,7 @@ import { load, save } from './store';
 
 // The weekly plan. Index = Date.getDay(), Sunday first, the same as the built-in plan. Until it is edited, the built-in plan is used.
 const KEY = 'plan';
-export const PLAN_GROUPS: Group[] = ['chest', 'core', 'glutes', 'biceps', 'triceps', 'forearms', 'shoulders', 'neck'];
+export const PLAN_GROUPS: Group[] = ['chest', 'back', 'core', 'glutes', 'biceps', 'triceps', 'forearms', 'shoulders', 'neck'];
 export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 /** Monday first, as people read a week. The values are Date.getDay() numbers. */
 export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];

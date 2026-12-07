@@ -5,7 +5,7 @@ export type Kind = 'pushup' | 'squat' | 'lunge';
 export const CAMERA_KIND: Record<string, Kind> = {
   pushup: 'pushup', 'knee-pushup': 'pushup', 'incline-pushup': 'pushup', 'close-pushup': 'pushup',
   'decline-pushup': 'pushup', 'loaded-pushup': 'pushup',
-  squat: 'squat', 'goblet-squat': 'squat', 'reverse-lunge': 'lunge',
+  squat: 'squat', 'goblet-squat': 'squat', 'db-goblet-squat': 'squat', 'reverse-lunge': 'lunge',
 };
 
 // Joint angle (degrees) below which a movement is "down" and above which it is "up".

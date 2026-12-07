@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exercises, mmss, phaseOf, plan, runIntervals, schedule } from './program';
+import { exercises, isGym, mmss, phaseOf, plan, runIntervals, schedule } from './program';
 import { ageOn, bmi } from './profile';
 
 describe('profile maths', () => {
@@ -34,8 +34,22 @@ describe('programme', () => {
       for (const day of schedule) for (const g of plan(day, week)) for (const e of g.items) expect(e.level).toBeLessThanOrEqual(cap);
     }
   });
-  it('uses only home equipment', () => {
-    const allowed = ['none', 'backpack', 'jug', 'chair', 'towel', 'stairs'];
-    expect(exercises.every((e) => allowed.includes(e.gear))).toBe(true);
+  it('keeps gym equipment out of the built-in plan', () => {
+    for (const week of [1, 5, 9]) for (const day of schedule) for (const g of plan(day, week, 10)) for (const e of g.items) expect(isGym(e)).toBe(false);
+  });
+  it('can plan a back day at home', () => {
+    expect(plan({ title: 'Back', run: false, groups: ['back'] }, 1)[0].items.length).toBe(2);
+  });
+  it('has the gym exercises with their set and rep targets', () => {
+    const sets = (id: string) => exercises.find((e) => e.id === id)?.sets;
+    expect(sets('db-goblet-squat')).toBe('3 × 12–15');
+    expect(sets('incline-db-press')).toBe('3 × 10–12');
+    expect(sets('lat-pulldown')).toBe('3 × 10–12');
+    expect(sets('db-shoulder-press')).toBe('3 × 10–12');
+    expect(sets('seated-cable-row')).toBe('3 × 10–12');
+    expect(sets('side-plank')).toBe('3 × 30–45 s per side');
+  });
+  it('has unique exercise ids', () => {
+    expect(new Set(exercises.map((e) => e.id)).size).toBe(exercises.length);
   });
 });
